@@ -13,6 +13,8 @@ semver-governed public surface — a breaking change to a seam is a major bump.
 
 ## [Unreleased]
 
+## [1.4.35] - 2026-11-29
+
 - **Readable child table columns.** Document line tables (`DocumentFormPage`) now
   apply sensible minimum column widths per field type (and support an optional
   `minWidth` override on `FieldDef`) so wide tables scroll horizontally instead
