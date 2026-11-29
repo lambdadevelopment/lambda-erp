@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { LinkField } from "@/components/document/link-field";
 import { api, ApiError } from "@/api/client";
-import { formatNumber } from "@/lib/utils";
+import { formatDate, formatNumber } from "@/lib/utils";
 
 interface UnbilledLine {
   delivery_note: string;
@@ -137,7 +137,7 @@ export function UnbilledDeliveriesPage() {
                     <td className="px-3 py-2">
                       <Link className="text-blue-600 hover:underline" to={`/app/delivery-note/${row.delivery_note}`}>{row.delivery_note}</Link>
                     </td>
-                    <td className="px-3 py-2 text-gray-700">{String(row.posting_date ?? "").slice(0, 10)}</td>
+                    <td className="px-3 py-2 text-gray-700 whitespace-nowrap">{formatDate(row.posting_date)}</td>
                     <td className="px-3 py-2 text-gray-700">
                       {row.customer_name || row.customer}
                       {row.billing_cycle === "Monthly" && (

@@ -34,6 +34,7 @@
     "pdf": "PDF",
     "openPdf": "PDF öffnen",
     "addRow": "Zeile hinzufügen",
+    "remove": "Entfernen",
     "loading": "Lädt...",
     "enable": "Aktivieren",
     "disable": "Deaktivieren",
@@ -673,6 +674,7 @@
     "Posting Date": "Buchungsdatum",
     "Transaction Date": "Belegdatum",
     "Delivery Date": "Lieferdatum",
+    "Delivery Note": "Lieferschein",
     "% Delivered": "% geliefert",
     "% Billed": "% abgerechnet",
     "Update Stock": "Lager aktualisieren",
@@ -1180,7 +1182,15 @@
     "Company": "Firma",
     "Individual": "Privatperson",
     "Per Delivery": "Je Lieferung",
-    "Monthly": "Monatsrechnung"
+    "Monthly": "Monatsrechnung",
+    "Yes": "Ja",
+    "No": "Nein",
+    "Standard Rate": "Standardpreis",
+    "Item Price": "Artikelpreis",
+    "Pricing Rule": "Preisregel",
+    "Entered": "Eingegeben",
+    "Manual": "Manuell",
+    "None": "Keiner"
   },
   "hints": {
     "asset": {

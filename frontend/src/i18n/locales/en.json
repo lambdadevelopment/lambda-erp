@@ -34,6 +34,7 @@
     "pdf": "PDF",
     "openPdf": "Open the PDF",
     "addRow": "Add Row",
+    "remove": "Remove",
     "loading": "Loading...",
     "enable": "Enable",
     "disable": "Disable",
@@ -660,6 +661,7 @@
     "Date": "Date",
     "Debit": "Debit",
     "Delivery Date": "Delivery Date",
+    "Delivery Note": "Delivery Note",
     "Deposit": "Deposit",
     "Description": "Description",
     "Discount %": "Discount %",
@@ -1084,7 +1086,15 @@
     "Company": "Company",
     "Individual": "Private Person",
     "Per Delivery": "Per Delivery",
-    "Monthly": "Monthly Invoice"
+    "Monthly": "Monthly Invoice",
+    "Yes": "Yes",
+    "No": "No",
+    "Standard Rate": "Standard Rate",
+    "Item Price": "Item Price",
+    "Pricing Rule": "Pricing Rule",
+    "Entered": "Entered",
+    "Manual": "Manual",
+    "None": "None"
   },
   "hints": {
     "asset": {

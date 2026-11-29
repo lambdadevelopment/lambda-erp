@@ -13,6 +13,30 @@ semver-governed public surface — a breaking change to a seam is a major bump.
 
 ## [Unreleased]
 
+- **Readable child table columns.** Document line tables (`DocumentFormPage`) now
+  apply sensible minimum column widths per field type (and support an optional
+  `minWidth` override on `FieldDef`) so wide tables scroll horizontally instead
+  of crushing inputs to two characters. Link autocomplete menus open at least
+  220 px wide, child-table textareas use 2 rows, and the row *Remove* button is
+  translated.
+- **Collapsible desktop sidebar & default-collapsed groups.** The top bar now
+  toggles the sidebar on desktop as well as mobile (persisted in
+  `localStorage`). Plugins can mark secondary sidebar groups to start collapsed
+  via `NavGroup.defaultCollapsed` or `setDefaultCollapsedNavGroups(labels)`;
+  groups still auto-open for active routes and navigation flashes.
+- **Custom document header actions & conditional conversions.** `DoctypeConfig`
+  adds `headerActions?: DocumentActionDef[]` (plus the
+  `registerDocumentAction(slug, action)` helper) so deployments can link straight
+  from a core document header (e.g. Sales Order) into custom workflows while
+  preserving back-navigation state. `ConversionDef` adds an optional `when(doc)`
+  predicate, and `OrderLineProgress` is now exported from the core package.
+- **Form & report localization polish.** Select `{ value, label }` options (such
+  as `No`/`Yes` on *Reserve Stock* and *Amount only*) translate cleanly in both
+  edit and read-only views (instead of showing `No` or raw `0`), `price_source`
+  values (`Standard Rate`, `Item Price`, …) are translated, *Delivery Note* is
+  translated in *Unbilled Deliveries*, and read-only document/report dates use
+  `formatDate()`.
+
 ## [1.4.34] - 2026-11-27
 
 - **Warehouse on quotation and order lines.** Quotations and sales orders

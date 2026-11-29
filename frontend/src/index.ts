@@ -25,6 +25,7 @@ export type { MentionUser } from "./components/mentions";
 export { RecordNotes, RecordNotesLink } from "./components/record-notes";
 export type { RecordNote } from "./components/record-notes";
 export { RecordAttachments } from "./components/record-attachments";
+export { OrderLineProgress } from "./components/order-line-progress";
 
 // Route registry
 export { buildRoutes, registerRoute } from "./routes";
@@ -32,6 +33,7 @@ export { buildRoutes, registerRoute } from "./routes";
 // Doctype registry (generic list/form schema)
 export {
   registerDoctype,
+  registerDocumentAction,
   getDoctypeConfig,
   getAllDoctypeConfigs,
 } from "./lib/doctypes";
@@ -40,6 +42,8 @@ export type {
   FieldDef,
   ChildTableDef,
   ConversionDef,
+  DocumentActionDef,
+  DocumentActionContext,
 } from "./lib/doctypes";
 
 // Master registry (generic master list/form metadata + registered action UI)
@@ -47,7 +51,12 @@ export { registerMaster, getMasterConfig, getAllMasterConfigs } from "./lib/mast
 export type { MasterConfig, MasterFilterDef, MasterActionDef } from "./lib/masters";
 
 // Sidebar navigation registry
-export { getNavGroups, registerNavGroup, registerNavItem } from "./lib/nav";
+export {
+  getNavGroups,
+  registerNavGroup,
+  registerNavItem,
+  setDefaultCollapsedNavGroups,
+} from "./lib/nav";
 export type { NavGroup, NavItem } from "./lib/nav";
 
 // Component override registry

@@ -29,6 +29,9 @@ export interface FieldDef {
   // Row fields that hold the warehouse, first non-empty wins (default
   // ["warehouse"]); falls back to the document's own `warehouse`.
   suggestWarehouse?: string[];
+  // Optional Tailwind min-width class for child table columns (e.g. "min-w-[10rem]").
+  // When omitted, ChildTableEditor picks a sensible default from field type/name.
+  minWidth?: string;
 }
 
 export interface ChildTableDef {
@@ -44,6 +47,29 @@ export interface ChildTableDef {
 export interface ConversionDef {
   label: string;
   targetDoctype: string;
+  /** Optional predicate to show or hide this conversion based on the current document. */
+  when?: (doc: Record<string, any>) => boolean;
+}
+
+export interface DocumentActionContext {
+  doctype: string;
+  name: string;
+  doc: Record<string, any>;
+  navigate: (to: string, options?: { state?: unknown }) => void;
+  refresh: () => void;
+}
+
+export interface DocumentActionDef {
+  id: string;
+  /** Translation key or plain label (resolved via i18n with itself as fallback). */
+  label: string;
+  variant?: "primary" | "secondary" | "ghost" | "danger";
+  /** Controls visibility for the current document (defaults to submitted, non-discarded docs). */
+  when?: (doc: Record<string, any>) => boolean;
+  /** Route path (or builder) to navigate to; preserves back-navigation state automatically. */
+  to?: string | ((doc: Record<string, any>, name: string) => string);
+  /** Custom handler when navigation alone is not enough. */
+  onClick?: (ctx: DocumentActionContext) => void | Promise<void>;
 }
 
 export interface DoctypeConfig {
@@ -83,6 +109,8 @@ export interface DoctypeConfig {
   canSubmit: boolean;
   canCancel: boolean;
   conversions: ConversionDef[];
+  /** Custom action buttons rendered in the document header (e.g. from plugins). */
+  headerActions?: DocumentActionDef[];
   // A non-document "soft cancel": flip a field to a terminal value (e.g. a
   // Reservation's status -> "Cancelled", which frees the calendar) via a plain
   // update — the ERP has no hard delete for documents. Renders a "Cancel
@@ -1219,6 +1247,23 @@ export function getDoctypeConfig(slug: string): DoctypeConfig | undefined {
  */
 export function registerDoctype(config: DoctypeConfig) {
   CONFIGS[config.slug] = config;
+}
+
+/**
+ * Add (or replace by id) a custom header action on an existing document type.
+ * Useful for customer deployments that want to link from a core document (e.g.
+ * Sales Order) straight into a custom workflow page without replacing the
+ * whole DoctypeConfig.
+ */
+export function registerDocumentAction(slug: string, action: DocumentActionDef) {
+  const config = CONFIGS[slug];
+  if (!config) return;
+  const existing = config.headerActions ?? [];
+  const idx = existing.findIndex((a) => a.id === action.id);
+  const next = idx >= 0
+    ? existing.map((a, i) => (i === idx ? action : a))
+    : [...existing, action];
+  CONFIGS[slug] = { ...config, headerActions: next };
 }
 
 export function getAllDoctypeConfigs(): DoctypeConfig[] {

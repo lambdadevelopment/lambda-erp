@@ -33,7 +33,11 @@ export interface NavGroup {
   label: string;
   icon: ReactNode;
   items: NavItem[];
+  /** Start collapsed for users who haven't explicitly toggled this group yet. */
+  defaultCollapsed?: boolean;
 }
+
+const DEFAULT_COLLAPSED_GROUPS = new Set<string>();
 
 const NAV_GROUPS: NavGroup[] = [
   {
@@ -185,4 +189,23 @@ export function registerNavItem(groupLabel: string, item: NavItem) {
   } else {
     NAV_GROUPS.push({ label: groupLabel, icon: null, items: [item] });
   }
+}
+
+/**
+ * Mark sidebar groups (by label, including "Chats" or "Custom Analytics") to
+ * start collapsed until the user explicitly opens them or visits one of their
+ * routes. Keeps busy sidebars calm without hiding anything.
+ */
+export function setDefaultCollapsedNavGroups(labels: Iterable<string>) {
+  DEFAULT_COLLAPSED_GROUPS.clear();
+  const targets = new Set(labels);
+  for (const label of targets) DEFAULT_COLLAPSED_GROUPS.add(label);
+  for (const group of NAV_GROUPS) {
+    group.defaultCollapsed = targets.has(group.label);
+  }
+}
+
+export function isNavGroupDefaultCollapsed(label: string): boolean {
+  if (DEFAULT_COLLAPSED_GROUPS.has(label)) return true;
+  return !!NAV_GROUPS.find((g) => g.label === label)?.defaultCollapsed;
 }

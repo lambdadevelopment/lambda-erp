@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { formatCurrency, formatLocalDate, formatNumber, flt } from "@/lib/utils";
+import { formatCurrency, formatDate, formatLocalDate, formatNumber, flt } from "@/lib/utils";
 import { HintTooltip } from "@/components/ui/hint-tooltip";
 import { NotesMarkupHelp } from "@/components/ui/notes-markup-help";
 import { RecordNotes, RecordNotesLink } from "@/components/record-notes";
@@ -128,7 +128,7 @@ function LinkField({
       const el = wrapRef.current;
       if (el) {
         const r = el.getBoundingClientRect();
-        setMenuRect({ top: r.bottom, left: r.left, width: r.width });
+        setMenuRect({ top: r.bottom, left: r.left, width: Math.max(r.width, 220) });
       }
     };
     update();
@@ -280,8 +280,22 @@ function FieldRenderer({
       display = value ? templateTitle(String(value)) : t("pdfTemplates.defaultOption", {
         name: templateTitle(templateData?.defaults?.[doctypeLabel(doctype)] ?? "standard") });
     }
+    if (field.type === "select" && field.options && value != null && value !== "") {
+      const strVal = String(value);
+      const match = field.options.find((o) => (typeof o === "string" ? o : o.value) === strVal);
+      const lbl = match ? (typeof match === "string" ? match : match.label) : strVal;
+      display = t(`fieldOptions.${strVal}`, {
+        defaultValue: t(`fieldOptions.${lbl}`, { defaultValue: lbl }),
+      });
+    }
+    if (field.name === "price_source" && typeof value === "string" && value) {
+      display = t(`fieldOptions.${value}`, { defaultValue: value });
+    }
     if ((field.type === "currency") && typeof value === "number") {
       display = formatCurrency(value, currency);
+    }
+    if (field.type === "date" && typeof value === "string" && value) {
+      display = formatDate(value);
     }
     if (field.type === "datetime" && typeof value === "string" && value) {
       display = value.slice(0, 16); // "YYYY-MM-DD HH:MM" (drop seconds)
@@ -346,11 +360,17 @@ function FieldRenderer({
         ? [value, ...currencyOptions]
         : currencyOptions
       : // Translate the visible label but keep the stored value (e.g. status
-        // "Available" -> "Verfügbar"): t(`fieldOptions.<value>`), English fallback.
+        // "Available" -> "Verfügbar", or "0"/"No" -> "Nein"): try value first,
+        // then label, falling back to the raw label.
         field.options!.map((o) => {
           const val = typeof o === "string" ? o : o.value;
           const lbl = typeof o === "string" ? o : o.label;
-          return { value: val, label: t(`fieldOptions.${val}`, { defaultValue: lbl }) };
+          return {
+            value: val,
+            label: t(`fieldOptions.${val}`, {
+              defaultValue: t(`fieldOptions.${lbl}`, { defaultValue: lbl }),
+            }),
+          };
         });
     return (
       <div>
@@ -381,7 +401,7 @@ function FieldRenderer({
         )}
         <textarea
           className="block w-full rounded-lg bg-surface px-3 py-2 text-sm text-fg ring-1 ring-line transition-all placeholder:text-fg-muted/70 focus:outline-none focus:ring-2 focus:ring-brand/30"
-          rows={hideLabel ? 3 : 7}
+          rows={hideLabel ? 2 : 7}
           value={value ?? ""}
           onChange={(e) => onChange(e.target.value)}
         />
@@ -449,6 +469,32 @@ function FieldRenderer({
 // ---------------------------------------------------------------------------
 // ChildTableEditor
 // ---------------------------------------------------------------------------
+
+/** Sensible minimum column widths so wide child tables scroll horizontally
+ *  instead of crushing inputs down to two characters. */
+function childCellWidthClass(field: FieldDef, readOnly: boolean): string {
+  if (field.minWidth) return field.minWidth;
+  if (field.type === "link") {
+    if (["account", "account_head", "income_account", "expense_account"].includes(field.name)) {
+      return "min-w-[12rem]";
+    }
+    if (field.name === "item_code") return "min-w-[10rem]";
+    return "min-w-[9rem]";
+  }
+  if (field.type === "textarea" || field.name === "item_name" || field.name === "description") {
+    return "min-w-[12rem]";
+  }
+  if (field.name === "uom" || field.name === "order_uom") return "min-w-[5.5rem]";
+  if (field.type === "currency") return "min-w-[6.75rem] whitespace-nowrap";
+  if (field.type === "number") {
+    return readOnly || field.readOnly ? "min-w-[4.75rem] whitespace-nowrap" : "min-w-[6.5rem]";
+  }
+  if (field.type === "date") return "min-w-[9.5rem]";
+  if (field.type === "datetime") return "min-w-[11rem]";
+  if (field.type === "select") return "min-w-[9rem]";
+  if (field.name === "price_source") return "min-w-[7.5rem] whitespace-nowrap";
+  return "min-w-[8.5rem]";
+}
 
 function ChildTableEditor({
   tableDef,
@@ -551,7 +597,7 @@ function ChildTableEditor({
               {tableDef.fields.map((f) => (
                 <th
                   key={f.name}
-                  className="px-2 py-2 text-left text-xs font-medium uppercase tracking-wide text-fg-muted"
+                  className={`px-2 py-2 text-left text-xs font-medium uppercase tracking-wide text-fg-muted whitespace-nowrap ${childCellWidthClass(f, readOnly)}`}
                 >
                   {t(`fields.${f.label}`, { defaultValue: f.label })}
                 </th>
@@ -568,7 +614,7 @@ function ChildTableEditor({
                 {tableDef.fields.map((f) => {
                   const asFullPrice = f.name === "rate" && hasDeduction(row);
                   return (
-                    <td key={f.name} className="px-2 py-1 align-top">
+                    <td key={f.name} className={`px-2 py-1 align-top ${childCellWidthClass(f, readOnly)}`}>
                       <FieldRenderer
                         field={f}
                         value={asFullPrice ? fullPrice(row) : f.name === "amount" && hasDeduction(row)
@@ -591,7 +637,7 @@ function ChildTableEditor({
                         size="sm"
                         onClick={() => removeRow(idx)}
                       >
-                        Remove
+                        {t("common.remove", { defaultValue: "Remove" })}
                       </Button>
                       {deductions && rateIndex >= 0 && !hasDeduction(row) && (
                         <Button variant="ghost" size="sm" onClick={() => addDeduction(idx)}>
@@ -705,12 +751,14 @@ function DocumentActions({
   saving,
   dirty,
   config,
+  doc,
   onSave,
   onSubmit,
   onCancel,
   onConvert,
   onDiscard,
   onSoftCancel,
+  onRefresh,
   softCancelDone,
   draftReadOnly,
 }: {
@@ -723,17 +771,21 @@ function DocumentActions({
   /** Edits not saved yet; drives the Save / Saved state. */
   dirty: boolean;
   config: ReturnType<typeof getDoctypeConfig>;
+  doc: Record<string, any>;
   onSave: () => void;
   onSubmit: () => void;
   onCancel: () => void;
   onConvert: (targetDoctype: string) => void;
   onDiscard: () => void;
   onSoftCancel: () => void;
+  onRefresh: () => void;
   softCancelDone?: boolean;
   /** Hide draft mutation actions for externally sourced immutable records. */
   draftReadOnly?: boolean;
 }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
+  const location = useLocation();
   // Two-step cancel: clicking "Cancel" doesn't cancel — it arms confirmation.
   // The confirm button then renders in a DIFFERENT place (pushed right) while
   // the original spot becomes a safe "Don't cancel", so a double-click can't
@@ -743,9 +795,16 @@ function DocumentActions({
   // lighter inline two-step arm is enough.
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const [confirmingSoftCancel, setConfirmingSoftCancel] = useState(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
   if (!config) return null;
 
   const showCancel = !isNew && config.canCancel && docstatus === 1;
+  const visibleConversions = config.conversions.filter((conv) => !conv.when || conv.when(doc));
+  const visibleHeaderActions = !isNew && name && !confirmingCancel
+    ? (config.headerActions ?? []).filter((action) =>
+        action.when ? action.when(doc) : docstatus === 1 && !discarded,
+      )
+    : [];
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -823,7 +882,7 @@ function DocumentActions({
       {!isNew &&
         docstatus === 1 &&
         !confirmingCancel &&
-        config.conversions.map((conv) => (
+        visibleConversions.map((conv) => (
           <Button
             key={conv.targetDoctype}
             variant="secondary"
@@ -832,6 +891,37 @@ function DocumentActions({
             {t(`conversions.${conv.label}`, { defaultValue: conv.label })}
           </Button>
         ))}
+      {/* Plugin-registered header actions (e.g. "Reserve and pack"). */}
+      {visibleHeaderActions.map((action) => (
+        <Button
+          key={action.id}
+          variant={action.variant ?? "primary"}
+          disabled={busyAction === action.id}
+          onClick={async () => {
+            if (action.to) {
+              const target = typeof action.to === "function" ? action.to(doc, name!) : action.to;
+              navigate(target, { state: backStateHere(location) });
+              return;
+            }
+            if (action.onClick) {
+              setBusyAction(action.id);
+              try {
+                await action.onClick({
+                  doctype: doctype!,
+                  name: name!,
+                  doc,
+                  navigate,
+                  refresh: onRefresh,
+                });
+              } finally {
+                setBusyAction(null);
+              }
+            }
+          }}
+        >
+          {t(action.label, { defaultValue: action.label })}
+        </Button>
+      ))}
       {/* The actual confirm — deliberately placed far from the original button
           (pushed to the opposite end) so it can't be hit by a double-click. */}
       {showCancel && confirmingCancel && (
@@ -1214,6 +1304,7 @@ export default function DocumentFormPage() {
           saving={createMut.isPending || updateMut.isPending}
           dirty={dirty}
           config={config}
+          doc={formData}
           discarded={discarded}
           onSave={handleSave}
           onSubmit={handleSubmit}
@@ -1221,6 +1312,10 @@ export default function DocumentFormPage() {
           onConvert={handleConvert}
           onDiscard={handleDiscard}
           onSoftCancel={handleSoftCancel}
+          onRefresh={() => {
+            queryClient.invalidateQueries({ queryKey: ["document", doctype, name] });
+            queryClient.invalidateQueries({ queryKey: ["documents", doctype] });
+          }}
           softCancelDone={
             !!config.softCancel &&
             formData[config.softCancel.field] === config.softCancel.value

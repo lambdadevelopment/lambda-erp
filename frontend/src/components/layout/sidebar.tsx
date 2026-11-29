@@ -4,45 +4,70 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
 
-// --- Persist collapsed sidebar groups in localStorage ---
-const STORAGE_KEY = "sidebar-collapsed";
+// --- Persist sidebar group open/collapsed overrides in localStorage ---
+const LEGACY_STORAGE_KEY = "sidebar-collapsed";
+const STATE_STORAGE_KEY = "sidebar-group-state";
 
-function getCollapsed(): Set<string> {
+function getGroupState(): Record<string, boolean> {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? new Set(JSON.parse(raw)) : new Set();
+    const raw = localStorage.getItem(STATE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+    }
+    // Migrate legacy collapsed-only array seamlessly.
+    const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacy) {
+      const arr = JSON.parse(legacy);
+      if (Array.isArray(arr)) {
+        const state: Record<string, boolean> = {};
+        for (const k of arr) if (typeof k === "string") state[k] = false;
+        return state;
+      }
+    }
   } catch {
-    return new Set();
+    // ignore storage errors
+  }
+  return {};
+}
+
+function setGroupOpen(key: string, open: boolean) {
+  try {
+    const state = getGroupState();
+    state[key] = open;
+    localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage errors
   }
 }
 
-function setCollapsed(collapsed: Set<string>) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify([...collapsed]));
-}
-
-function useSidebarToggle(key: string) {
-  const [open, setOpen] = useState(() => !getCollapsed().has(key));
+function useSidebarToggle(key: string, defaultCollapsed = false, hasActiveRoute = false) {
+  const [open, setOpen] = useState(() => {
+    const saved = getGroupState()[key];
+    if (typeof saved === "boolean") return saved;
+    return hasActiveRoute || !defaultCollapsed;
+  });
   const toggle = useCallback(() => {
     setOpen((prev) => {
-      const collapsed = getCollapsed();
-      if (prev) {
-        collapsed.add(key);
-      } else {
-        collapsed.delete(key);
-      }
-      setCollapsed(collapsed);
-      return !prev;
+      const next = !prev;
+      setGroupOpen(key, next);
+      return next;
     });
   }, [key]);
   const expand = useCallback(() => {
     setOpen((prev) => {
       if (prev) return prev;
-      const collapsed = getCollapsed();
-      collapsed.delete(key);
-      setCollapsed(collapsed);
+      setGroupOpen(key, true);
       return true;
     });
   }, [key]);
+  // If the user navigates into a group that was only collapsed by default,
+  // open it so the active indicator stays visible.
+  useEffect(() => {
+    if (hasActiveRoute && getGroupState()[key] === undefined) {
+      setOpen(true);
+    }
+  }, [hasActiveRoute, key]);
   return [open, toggle, expand] as const;
 }
 import {
@@ -56,7 +81,7 @@ import {
 import { useMutation } from "@tanstack/react-query";
 import { useConfirm } from "@/components/ui/dialog";
 import { type ChatSession, useChat } from "@/components/chat/chat-provider";
-import { getNavGroups, type NavGroup } from "@/lib/nav";
+import { getNavGroups, isNavGroupDefaultCollapsed, type NavGroup } from "@/lib/nav";
 import { MENU_SETTINGS_PATH, buildCatalog, ordered, parseLayout } from "@/lib/nav-layout";
 import { useMySettings } from "@/hooks/use-my-settings";
 import { useAuth } from "@/contexts/auth-context";
@@ -77,8 +102,12 @@ export const FLASH_STYLES: Record<string, string> = {
 };
 
 function ChatGroup() {
-  const [open, toggle] = useSidebarToggle("chats");
   const location = useLocation();
+  const [open, toggle] = useSidebarToggle(
+    "chats",
+    isNavGroupDefaultCollapsed("Chats"),
+    location.pathname.startsWith("/chat"),
+  );
   const navigate = useNavigate();
   const { t } = useTranslation();
   const { sessions, createSession, deleteEmptySession, deleteSession } = useChat();
@@ -203,8 +232,12 @@ function ActiveAccent() {
 }
 
 function CustomAnalyticsGroup() {
-  const [open, toggle, expand] = useSidebarToggle("custom-analytics");
   const location = useLocation();
+  const [open, toggle, expand] = useSidebarToggle(
+    "custom-analytics",
+    isNavGroupDefaultCollapsed("Custom Analytics"),
+    location.pathname === "/reports/analytics",
+  );
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { t } = useTranslation();
@@ -326,11 +359,23 @@ function CustomAnalyticsGroup() {
 }
 
 function SidebarGroup({ group }: { group: NavGroup }) {
-  const [open, toggle] = useSidebarToggle(group.label);
+  const location = useLocation();
+  const hasActiveRoute = group.items.some(
+    (item) => location.pathname === item.path || location.pathname.startsWith(item.path + "/"),
+  );
+  const [open, toggle, expand] = useSidebarToggle(
+    group.label,
+    group.defaultCollapsed ?? isNavGroupDefaultCollapsed(group.label),
+    hasActiveRoute,
+  );
   const { t } = useTranslation();
   const { navigationFlash } = useChat();
   const isGroupFlashing = navigationFlash?.group === group.label;
   const flashStyle = FLASH_STYLES[group.label] ?? "bg-blue-300 text-blue-950 ring-2 ring-inset ring-blue-100";
+
+  useEffect(() => {
+    if (navigationFlash?.group === group.label) expand();
+  }, [navigationFlash?.key, navigationFlash?.group, group.label, expand]);
 
   return (
     <div>
@@ -397,10 +442,11 @@ const HIDDEN_PATHS: Record<string, string> = {
 
 interface SidebarProps {
   isMobileOpen?: boolean;
+  desktopCollapsed?: boolean;
   onClose?: () => void;
 }
 
-export function Sidebar({ isMobileOpen = false, onClose }: SidebarProps) {
+export function Sidebar({ isMobileOpen = false, desktopCollapsed = false, onClose }: SidebarProps) {
   const { data: settings } = useQuery({
     queryKey: ["settings"],
     queryFn: () => api.getSettings(),
@@ -469,7 +515,7 @@ export function Sidebar({ isMobileOpen = false, onClose }: SidebarProps) {
     <aside
       className={cn(
         "fixed left-0 top-0 z-40 flex h-dvh w-64 flex-col border-r border-line bg-surface transition-transform duration-300 ease-out",
-        "md:translate-x-0",
+        desktopCollapsed ? "md:-translate-x-full" : "md:translate-x-0",
         isMobileOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full",
       )}
     >

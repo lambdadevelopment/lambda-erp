@@ -318,7 +318,12 @@ export default function MasterFormPage() {
                   : field.options
               ).map((o) => {
                 const [value, text] = typeof o === "string" ? [o, o] : [o.value, o.label];
-                return { value, label: t(`fieldOptions.${value}`, { defaultValue: text }) };
+                return {
+                  value,
+                  label: t(`fieldOptions.${value}`, {
+                    defaultValue: t(`fieldOptions.${text}`, { defaultValue: text }),
+                  }),
+                };
               });
               return (
                 <div key={field.name}>
