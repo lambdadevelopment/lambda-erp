@@ -13,6 +13,8 @@ semver-governed public surface — a breaking change to a seam is a major bump.
 
 ## [Unreleased]
 
+## [1.4.36] - 2026-11-30
+
 - **E-mail files (.eml) in the chat.** The chat accepts `.eml` attachments
   (upload field, drag and drop, server). The model sees the headers, the
   readable text (HTML reduced to text, scripts and styles removed) and the list
