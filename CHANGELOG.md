@@ -13,6 +13,17 @@ semver-governed public surface — a breaking change to a seam is a major bump.
 
 ## [Unreleased]
 
+- **E-mail files (.eml) in the chat.** The chat accepts `.eml` attachments
+  (upload field, drag and drop, server). The model sees the headers, the
+  readable text (HTML reduced to text, scripts and styles removed) and the list
+  of attached files, never the raw MIME source with its encoded parts.
+  Extensions can hand the original file to their own import (e.g. an order
+  intake that keeps the mail and its attachments).
+- **No internal text on consignment invoices.** The invoice for a consignment
+  withdrawal no longer gets "Consignment withdrawal CW-… (…)" in its remarks,
+  which are the printed notes on the customer's invoice. The withdrawal keeps
+  the link to its invoice.
+
 ## [1.4.35] - 2026-11-29
 
 - **Readable child table columns.** Document line tables (`DocumentFormPage`) now

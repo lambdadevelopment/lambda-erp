@@ -181,10 +181,10 @@ class ConsignmentWithdrawal(Document):
         """Bill and withdraw once, through one Sales Invoice."""
         from lambda_erp.accounting.sales_invoice import SalesInvoice
 
+        # No remarks: they are the printed notes on the customer's invoice. The
+        # withdrawal keeps the link to its invoice (sales_invoice).
         invoice = SalesInvoice(
-            customer=self.customer, company=self.company, posting_date=self.posting_date, update_stock=1,
-            remarks=f"Consignment withdrawal {self.name}"
-                    + (f" ({self.external_reference})" if self._data.get("external_reference") else ""))
+            customer=self.customer, company=self.company, posting_date=self.posting_date, update_stock=1)
         for row in self.get("items"):
             line = _dict(item_code=row["item_code"], qty=flt(row["qty"]), warehouse=self.warehouse,
                          batch_no=row.get("batch_no") or None, location=row.get("location") or None,

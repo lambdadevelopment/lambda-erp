@@ -88,6 +88,8 @@ class Consignment(unittest.TestCase):
         invoice = services.load_document('sales-invoice', got['sales_invoice'])
         self.assertEqual((invoice['customer'], invoice['docstatus'], invoice['grand_total'], int(invoice['update_stock'])),
                          ('H', 1, 600, 1))
+        # No internal text in the printed notes of the customer's invoice.
+        self.assertFalse(invoice.get('remarks'))
         self.assertEqual((self.qty('CONSI-H', 'LOT-1'), self.qty('CONSI-H', 'LOT-2'), self.qty('MAIN')), (1, 2, 4))
         self.assertEqual(self.gl('Income') - revenue, 600)
         self.assertEqual(self.stock_value(), value - 3 * 80)

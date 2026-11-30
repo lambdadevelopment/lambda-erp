@@ -11,6 +11,7 @@ const MAX_ATTACHMENTS = 5;
 const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024;
 const ALLOWED_MIMES = new Set([
   "image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf",
+  "message/rfc822", // e-mail (.eml)
   // Spreadsheets
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", // xlsx
   "application/vnd.ms-excel", // xls
@@ -36,7 +37,7 @@ const ALLOWED_MIMES = new Set([
 const ALLOWED_EXTS = new Set([
   "png", "jpg", "jpeg", "gif", "webp", "pdf",
   "xlsx", "xls", "ods", "docx", "doc", "odt", "pptx", "ppt", "odp", "csv", "txt",
-  "xml", "zip", "ttf", "otf", "woff", "woff2",
+  "xml", "zip", "ttf", "otf", "woff", "woff2", "eml",
 ]);
 
 interface PendingAttachment {
@@ -788,7 +789,7 @@ export default function ChatPage() {
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,.xlsx,.xls,.ods,.docx,.doc,.odt,.pptx,.ppt,.odp,.csv,.txt,.xml,.zip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/vnd.oasis.opendocument.spreadsheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,application/vnd.oasis.opendocument.text,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,application/vnd.oasis.opendocument.presentation,text/csv,text/plain,application/xml,text/xml,application/zip,application/x-zip-compressed,.ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
+            accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,.xlsx,.xls,.ods,.docx,.doc,.odt,.pptx,.ppt,.odp,.csv,.txt,.xml,.zip,.eml,message/rfc822,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/vnd.oasis.opendocument.spreadsheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,application/vnd.oasis.opendocument.text,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,application/vnd.oasis.opendocument.presentation,text/csv,text/plain,application/xml,text/xml,application/zip,application/x-zip-compressed,.ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
             multiple
             className="hidden"
             onChange={(e) => {

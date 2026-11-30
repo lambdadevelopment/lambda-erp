@@ -61,10 +61,15 @@ STRUCTURED_TOOL_MIME_TYPES = {
 # a one-line description, never the bytes.
 FONT_MIME_TYPES = {"font/ttf", "font/otf", "font/woff", "font/woff2"}
 
+# E-mail files (.eml). The model gets the headers, the readable text and the
+# list of attached files, never the raw MIME source with its encoded parts.
+EMAIL_MIME_TYPES = {"message/rfc822"}
+EMAIL_TEXT_LIMIT = 50_000
+
 ALLOWED_MIME_TYPES = {
     "image/png", "image/jpeg", "image/gif", "image/webp",
     "application/pdf",
-} | OFFICE_MIME_TYPES | TEXT_MIME_TYPES | STRUCTURED_TOOL_MIME_TYPES | FONT_MIME_TYPES
+} | OFFICE_MIME_TYPES | TEXT_MIME_TYPES | STRUCTURED_TOOL_MIME_TYPES | FONT_MIME_TYPES | EMAIL_MIME_TYPES
 
 # Extension -> canonical mime, so a correctly-named file still uploads when the
 # browser/OS mislabels its type (Office files are frequently sent as
@@ -87,6 +92,7 @@ _EXT_TO_MIME = {
     "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
     "gif": "image/gif", "webp": "image/webp",
     "ttf": "font/ttf", "otf": "font/otf", "woff": "font/woff", "woff2": "font/woff2",
+    "eml": "message/rfc822",
 }
 _MIME_TO_EXT = {m: e for e, m in _EXT_TO_MIME.items()}
 
@@ -435,6 +441,8 @@ def build_multimodal_content(attachment: dict) -> dict:
         return {"type": "text", "text": (
             f"[Font file: {filename} ({what}; id {attachment['id']}). To print a PDF template with it, "
             "call add_attachment_to_pdf_template with this attachment id.]")}
+    if mime in EMAIL_MIME_TYPES:
+        return {"type": "text", "text": email_summary(attachment)}
     if mime in TEXT_MIME_TYPES or mime.startswith("text/"):
         text = attachment["data"].decode("utf-8", errors="replace")
         return {"type": "text", "text": f"[File: {filename}]\n{text}"}
@@ -463,6 +471,39 @@ def build_multimodal_content(attachment: dict) -> dict:
         return {"type": "text",
                 "text": f"[Attachment “{filename}” couldn’t be loaded for analysis — please re-upload it.]"}
     return {"type": "text", "text": f"[Unsupported attachment: {filename}]"}
+
+
+def email_summary(attachment: dict) -> str:
+    """Readable form of an .eml attachment: headers, text body and attached files."""
+    import html as html_module
+    import re
+    from email import policy
+    from email.parser import BytesParser
+
+    message = BytesParser(policy=policy.default).parsebytes(attachment["data"])
+    head = [f"{key}: {message[key]}" for key in ("From", "To", "Cc", "Date", "Subject", "Message-ID") if message[key]]
+    body = message.get_body(preferencelist=("plain", "html"))
+    text = ""
+    if body is not None:
+        try:
+            text = body.get_content()
+        except (LookupError, ValueError):
+            text = body.get_payload(decode=True).decode("utf-8", errors="replace") if body.get_payload(decode=True) else ""
+        if body.get_content_subtype() == "html":
+            text = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", text)
+            text = html_module.unescape(re.sub(r"(?s)<[^>]+>", " ", text))
+            text = re.sub(r"[ \t]+", " ", text)
+    files = []
+    for part in message.iter_attachments():
+        payload = part.get_payload(decode=True) or b""
+        files.append(f"- {part.get_filename() or '(ohne Namen)'} ({part.get_content_type()}, {len(payload)} Bytes"
+                     + (", inline" if part.get_content_disposition() == "inline" else "") + ")")
+    text = text.strip()
+    if len(text) > EMAIL_TEXT_LIMIT:
+        text = text[:EMAIL_TEXT_LIMIT] + "\n[… gekürzt]"
+    return (f"[E-mail file: {attachment['filename']} (attachment id {attachment.get('id', '?')})]\n"
+            + "\n".join(head) + "\n\n" + (text or "(kein Text)")
+            + ("\n\nAttached files (not shown here):\n" + "\n".join(files) if files else ""))
 
 
 def list_session_attachments(session_id: str, user_id: str) -> list[dict]:

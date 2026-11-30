@@ -335,6 +335,10 @@ jobs:
         if: matrix.shard == 4
         run: python -m tests.test_default_warehouse
 
+      - name: E-mail files as chat attachments
+        if: matrix.shard == 4
+        run: python -m tests.test_chat_email_attachment
+
       - name: Default warehouse of stock lines — PostgreSQL
         if: matrix.shard == 4
         env:
