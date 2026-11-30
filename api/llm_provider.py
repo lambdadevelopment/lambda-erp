@@ -78,13 +78,26 @@ def not_configured_message() -> str:
     return f"{settings.key_variable} is not configured"
 
 
+def _client_timeout(timeout):
+    """The timeout in the type the installed OpenAI SDK expects.
+
+    Since openai 3.x the SDK runs on its own HTTP client (httpx2), and httpx2
+    2.17 rejects an ``httpx.Timeout``. ``openai.Timeout`` is always the SDK's
+    own type, so convert instead of depending on which httpx the SDK uses.
+    """
+    import openai
+    if timeout is None or isinstance(timeout, (int, float, openai.Timeout)):
+        return timeout
+    return openai.Timeout(connect=timeout.connect, read=timeout.read, write=timeout.write, pool=timeout.pool)
+
+
 def client_kwargs(timeout: httpx.Timeout, erp_user: Optional[str] = None) -> dict:
     """Keyword arguments for ``OpenAI(...)`` with the configured provider."""
     settings = llm_settings()
     headers = {}
     if settings.provider == "lambda" and erp_user:
         headers[ERP_USER_HEADER] = str(erp_user)[:100]
-    kwargs = {"api_key": settings.api_key, "timeout": timeout}
+    kwargs = {"api_key": settings.api_key, "timeout": _client_timeout(timeout)}
     if settings.base_url:
         kwargs["base_url"] = settings.base_url
     if headers:

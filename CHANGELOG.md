@@ -13,7 +13,16 @@ semver-governed public surface — a breaking change to a seam is a major bump.
 
 ## [Unreleased]
 
-## [1.4.36] - 2026-11-30
+## [1.4.37] - 2026-11-30
+
+Includes everything listed under 1.4.36, which was tagged but never published:
+its tests failed on the new httpx2 2.17 (see below), so the release gate stopped it.
+
+- **OpenAI SDK on httpx2 2.17.** The OpenAI client now gets its timeout as the
+  SDK's own `openai.Timeout`. httpx2 2.17 (used by openai 3.x) rejects an
+  `httpx.Timeout`, which broke every chat, PDF-reading and attachment call.
+
+## [1.4.36] - 2026-11-30 (not published)
 
 - **E-mail files (.eml) in the chat.** The chat accepts `.eml` attachments
   (upload field, drag and drop, server). The model sees the headers, the
