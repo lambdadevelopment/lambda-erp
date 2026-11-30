@@ -306,6 +306,7 @@ def explain_document_line(doctype, name, line=1):
     manual = source == "Manual"
     carried = bool(flt(row.get("ignore_pricing_rule"))) and not manual
     from lambda_erp.controllers.item_price import pricing_date
+    considered = _considered_now(doctype, doc, row, rule)
     return {
         "doctype": doctype, "name": name, "line": row.get("name"), "item_code": row.get("item_code"),
         "qty": flt(row.get("qty")), "rate": flt(row.get("rate")), "price_list_rate": row.get("price_list_rate"),
@@ -313,5 +314,38 @@ def explain_document_line(doctype, name, line=1):
         "pricing_date": pricing_date(doc), "docstatus": doc.docstatus,
         "price_source": source, "price_reference": reference, "base": base, "pricing_rule": rule,
         "manual": manual, "rules_skipped": bool(flt(row.get("ignore_pricing_rule")) or flt(doc.get("ignore_pricing_rule"))),
+        # Every rule that matches this line today, with whether it won or why not (e.g. a
+        # family price overridden by an association price of higher priority).
+        "rules_considered": considered,
         "explanation": _summary(base, rule, row, manual=manual, carried=carried),
     }
+
+
+def _considered_now(doctype, doc, row, stored_rule):
+    """The rules matching the line under today's rule set, each marked applied / lower priority / tied."""
+    from lambda_erp.controllers.item_price import pricing_date
+    buying = doctype in _BUYING
+    party = doc.get("supplier") if buying else doc.get("customer")
+    if not party or not row.get("item_code"):
+        return []
+    try:
+        now = explain_price(doctype, item_code=row["item_code"], qty=flt(row.get("qty")) or 1,
+                            **({"supplier": party} if buying else {"customer": party}),
+                            company=doc.get("company"), currency=doc.get("currency"), date=pricing_date(doc),
+                            uom=row.get("uom") or None)
+    except ValidationError:
+        return []
+    applied = (stored_rule or {}).get("name")
+    top = max((r["priority"] for r in now["rules_considered"]), default=0)
+    result = []
+    for rule in now["rules_considered"]:
+        if rule["name"] == applied:
+            status = "angewendet"
+        elif rule["name"] in (now.get("tied_with") or []):
+            status = "gleichrangig"
+        elif rule["priority"] < top or applied:
+            status = "niedrigere Priorität"
+        else:
+            status = "nicht angewendet"
+        result.append({**rule, "status": status})
+    return result

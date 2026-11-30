@@ -13,6 +13,15 @@ semver-governed public surface — a breaking change to a seam is a major bump.
 
 ## [Unreleased]
 
+## [1.4.38] - 2026-11-30
+
+- **Price explanation of a saved line names what it overrode.** `explain_price`
+  for a document line now also returns `rules_considered`: every pricing rule
+  that matches the line under today's rules, marked *angewendet*, *niedrigere
+  Priorität* or *gleichrangig*, with its rate or discount. Asked "why 7.50?",
+  the chat names the applied rule and the ones it overrode (e.g. a family price
+  below an association price).
+
 ## [1.4.37] - 2026-11-30
 
 Includes everything listed under 1.4.36, which was tagged but never published:

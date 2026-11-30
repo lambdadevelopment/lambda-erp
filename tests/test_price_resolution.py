@@ -295,6 +295,19 @@ class PriceResolution(unittest.TestCase):
         got = explain({'doctype': 'Sales Order', 'name': draft['name'], 'line': saved['items'][0]['name']})
         self.assertTrue(got['manual'])
 
+    def test_saved_line_names_the_rules_it_overrode(self):
+        """Plus Medica test case 13: 'why 7.50?' must also name the overridden family price."""
+        self.list_price('F1', 100)
+        family = self.rule('Family price', 80, apply_on='Item Code', item_code='F1', priority=1)
+        association = self.rule('Association price', 75, apply_on='Item Code', item_code='F1',
+                                applicable_for='Customer', customer='H1', priority=2)
+        order = self.order('H1', 'F1')
+        self.assertEqual(order['items'][0]['pricing_rule'], association['name'])
+        got = explain({'doctype': 'sales-order', 'name': order['name'], 'line': 1})
+        statuses = {rule['name']: (rule['status'], rule['rate']) for rule in got['rules_considered']}
+        self.assertEqual(statuses[association['name']], ('angewendet', 75))
+        self.assertEqual(statuses[family['name']], ('niedrigere Priorität', 80))
+
     # -- the explanation follows access profiles -----------------------------------
     def test_buying_explanation_is_hidden_with_purchase_prices(self):
         restricted = {'restrictions': {'profile': 'Field', 'hidden': permissions.expand_classes(['purchase_price']),
