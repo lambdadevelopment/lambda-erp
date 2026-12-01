@@ -13,6 +13,27 @@ semver-governed public surface — a breaking change to a seam is a major bump.
 
 ## [Unreleased]
 
+## [1.4.39] - 2026-12-01
+
+- **Unified Invoice & Delivery Address block on sales documents.** Quotations,
+  Sales Orders, Delivery Notes, and Sales Invoices (plus any plugin doctype
+  defining `billing_address`/`billing_address_display` and/or
+  `shipping_address`/`shipping_address_display`) now render one side-by-side
+  `DocumentAddresses` section directly below the header grid instead of
+  separate link inputs, printed-text textareas, and a bottom customer-address
+  card.
+  - Read-only / submitted documents show clean multiline printed address cards
+    with a subtle linked-address ID badge (clickable to `/masters/address/<id>`
+    when the user has read access) and a *Customer main address* fallback.
+  - Drafts include an inline popover picker (saved addresses filtered by role
+    plus earlier one-off addresses, with search when there are more than 6
+    options), immediate live text preview when picking a saved address, override
+    detection (*Modified for this document* / *One-off address*) with *Reset to
+    saved address*, *Use customer default*, and *Enter one-off address* actions,
+    and automatic clearing of stale addresses when switching customer.
+  - No backend, schema, or API changes; `DocumentAddresses` and
+    `ADDRESS_FIELD_NAMES` are also exported from `@lambda-development/erp-core`.
+
 ## [1.4.38] - 2026-11-30
 
 - **Price explanation of a saved line names what it overrode.** `explain_price`

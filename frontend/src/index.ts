@@ -26,6 +26,15 @@ export { RecordNotes, RecordNotesLink } from "./components/record-notes";
 export type { RecordNote } from "./components/record-notes";
 export { RecordAttachments } from "./components/record-attachments";
 export { OrderLineProgress } from "./components/order-line-progress";
+export { DocumentAddresses, ADDRESS_FIELD_NAMES } from "./components/document-addresses";
+export type {
+  DocumentAddressesProps,
+  AddressBook,
+  AddressKind,
+  AddressPairValues,
+  SavedAddress,
+  UsedAddress,
+} from "./components/document-addresses";
 
 // Route registry
 export { buildRoutes, registerRoute } from "./routes";

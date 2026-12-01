@@ -24,7 +24,12 @@ import { NotesMarkupHelp } from "@/components/ui/notes-markup-help";
 import { RecordNotes, RecordNotesLink } from "@/components/record-notes";
 import { RecordAttachments } from "@/components/record-attachments";
 import { OrderLineProgress } from "@/components/order-line-progress";
-import { CustomerAddresses } from "@/components/customer-addresses";
+import {
+  DocumentAddresses,
+  addressFieldsForKinds,
+  clearDocumentAddresses,
+  detectAddressKinds,
+} from "@/components/document-addresses";
 import { useCurrencies } from "@/hooks/use-currencies";
 import {
   PDF_TEMPLATE_DOCTYPES, pdfTemplateDoctype, usePdfTemplates, usePdfTextDefaults,
@@ -44,6 +49,7 @@ const LINKABLE_MASTERS = new Set([
   "supplier",
   "item",
   "warehouse",
+  "address",
 ]);
 
 export function linkRefHref(linkDoctype: string | undefined | null, value: string): string | null {
@@ -1185,10 +1191,23 @@ export default function DocumentFormPage() {
         // re-resolves the exchange rate for the chosen currency.
         if (fieldName === "currency" && config?.usesExchangeRate !== false) next.conversion_rate = 0;
         if (doctype === "reservation" && fieldName === "asset" && value) next.allocation_mode = "Unit";
+        // Changing the customer on a draft clears any addresses from the prior
+        // customer so the new customer's defaults or picked addresses take over.
+        if (fieldName === "customer" && value !== prev.customer && config && (prev.docstatus ?? 0) === 0) {
+          Object.assign(next, clearDocumentAddresses(config.fields));
+        }
         return recalculate(next, config);
       });
     },
     [config, doctype, markDirty],
+  );
+
+  const patchFields = useCallback(
+    (patch: Record<string, any>) => {
+      markDirty();
+      setFormData((prev: any) => recalculate({ ...prev, ...patch }, config));
+    },
+    [config, markDirty],
   );
 
   const setChildTable = useCallback(
@@ -1264,12 +1283,23 @@ export default function DocumentFormPage() {
   const docCurrency: string = formData.currency || companyCurrency;
   const docRate: number = flt(formData.conversion_rate ?? 1);
 
-  // Separate editable parent fields from computed/totals fields. Textareas
-  // (Notes / Terms) are pulled onto their own full-width row below the grid so
-  // there's room to write — and to surface the markup the field supports.
+  // Separate editable parent fields from computed/totals fields. Address pairs
+  // (billing / shipping link + printed display) are rendered in one unified
+  // <DocumentAddresses /> section below the grid; remaining textareas
+  // (Notes / Terms) sit full-width below that.
   const editableFields = config.fields.filter((f) => !f.readOnly);
-  const gridFields = editableFields.filter((f) => f.type !== "textarea");
-  const noteFields = editableFields.filter((f) => f.type === "textarea");
+  const addressKinds = detectAddressKinds(editableFields);
+  const excludedAddressFields = addressFieldsForKinds(addressKinds);
+  const addressLabels = {
+    billing: editableFields.find((f) => f.name === "billing_address")?.label,
+    shipping: editableFields.find((f) => f.name === "shipping_address")?.label,
+  };
+  const gridFields = editableFields.filter(
+    (f) => f.type !== "textarea" && !excludedAddressFields.has(f.name),
+  );
+  const noteFields = editableFields.filter(
+    (f) => f.type === "textarea" && !excludedAddressFields.has(f.name),
+  );
   const totalsFields = config.fields.filter((f) => f.readOnly);
 
   return (
@@ -1361,6 +1391,22 @@ export default function DocumentFormPage() {
             />
           ))}
         </div>
+        {/* Unified Invoice + Delivery Address section */}
+        {addressKinds.length > 0 && (
+          <DocumentAddresses
+            customer={formData.customer}
+            values={{
+              billing_address: formData.billing_address,
+              billing_address_display: formData.billing_address_display,
+              shipping_address: formData.shipping_address,
+              shipping_address_display: formData.shipping_address_display,
+            }}
+            readOnly={readOnly || docstatus !== 0}
+            kinds={addressKinds}
+            labels={addressLabels}
+            onChange={patchFields}
+          />
+        )}
         {/* Notes / Terms — full width, below Company/Currency etc. */}
         {noteFields.length > 0 && (
           <div className="mt-4 space-y-4">
@@ -1392,21 +1438,6 @@ export default function DocumentFormPage() {
           parentData={formData}
         />
       ))}
-
-      {/* Draft sales documents: the customer's saved and earlier one-off addresses. */}
-      {docstatus === 0 && !readOnly && formData.customer &&
-        ["quotation", "sales-order", "delivery-note", "sales-invoice"].includes(config.slug) && (
-        <CustomerAddresses
-          customer={formData.customer}
-          current={{ shipping: formData.shipping_address_display, billing: formData.billing_address_display }}
-          onUse={(kind, link, text) => {
-            // A saved address is linked and its text refilled on save; an earlier
-            // one-off is the printed text without a link.
-            setField(`${kind}_address`, link ?? "");
-            setField(`${kind}_address_display`, link ? "" : text);
-          }}
-        />
-      )}
 
       {/* Submitted orders: what happened to each line, and closing what is left open. */}
       {!isNew && name && docstatus === 1 && (config.slug === "sales-order" || config.slug === "purchase-order") && (

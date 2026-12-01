@@ -1,6 +1,6 @@
 {
   "name": "@lambda-development/erp-core",
-  "version": "1.4.38",
+  "version": "1.4.39",
   "description": "Frontend core of Lambda ERP \u2014 app shell, document/master pages, chat UI, reports, and extension registries.",
   "license": "Apache-2.0",
   "repository": {
@@ -35,7 +35,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:lib": "vite build --config vite.lib.config.ts",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.mjs"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.60.0",

@@ -1909,5 +1909,27 @@
     "defaultDelivery": "livraison par défaut",
     "defaultInvoice": "facturation par défaut",
     "hint": "Nouvelle adresse unique : la saisir dans « Adresse de livraison (imprimée) ». Service et code de livraison font partie du texte de l'adresse pour figurer sur le bon de livraison."
+  },
+  "documentAddresses": {
+    "change": "Modifier",
+    "editForDocument": "Modifier le texte",
+    "doneEditing": "Terminé",
+    "resetToSaved": "Rétablir l'adresse enregistrée",
+    "useCustomerDefault": "Utiliser l'adresse par défaut",
+    "enterOneOff": "Saisir une adresse unique",
+    "modifiedForDoc": "Modifiée pour ce document",
+    "oneOff": "Adresse unique",
+    "customerMainFallback": "Adresse principale du client",
+    "defaultOnSave": "Adresse par défaut — résolue à l'enregistrement",
+    "selectCustomerHint": "Sélectionnez un client pour choisir ou saisir des adresses.",
+    "defaultTag": "Par défaut",
+    "searchPlaceholder": "Filtrer les adresses…",
+    "noMatches": "Aucune adresse correspondante.",
+    "savedSection": "Adresses enregistrées",
+    "usedSection": "Anciennes adresses uniques",
+    "noneSaved": "Aucune adresse enregistrée.",
+    "usedTimes": "utilisée {{count}}×, dernière fois {{date}} ({{document}})",
+    "editorHint": "Indiquez ici le service et les codes de livraison pour qu'ils figurent sur les PDF.",
+    "editorPlaceholder": "Saisir le destinataire, la rue, le NPA, la localité…"
   }
 }

@@ -1909,5 +1909,27 @@
     "defaultDelivery": "Standard Lieferung",
     "defaultInvoice": "Standard Rechnung",
     "hint": "Neue einmalige Adresse: direkt in „Lieferadresse (wie gedruckt)“ eintippen. Abteilung und Zustell-/STOP-Code gehören in den Adresstext, damit sie auf dem Lieferschein stehen."
+  },
+  "documentAddresses": {
+    "change": "Ändern",
+    "editForDocument": "Anpassen",
+    "doneEditing": "Fertig",
+    "resetToSaved": "Auf gespeicherte Adresse zurücksetzen",
+    "useCustomerDefault": "Kundenstandard verwenden",
+    "enterOneOff": "Einmalige Adresse eingeben",
+    "modifiedForDoc": "Für diesen Beleg angepasst",
+    "oneOff": "Einmalige Adresse",
+    "customerMainFallback": "Kundenstandard",
+    "defaultOnSave": "Kundenstandard — wird beim Speichern übernommen",
+    "selectCustomerHint": "Wählen Sie einen Kunden, um Adressen auszuwählen oder einzugeben.",
+    "defaultTag": "Standard",
+    "searchPlaceholder": "Adressen filtern…",
+    "noMatches": "Keine passenden Adressen.",
+    "savedSection": "Gespeicherte Adressen",
+    "usedSection": "Frühere einmalige Adressen",
+    "noneSaved": "Keine gespeicherten Adressen.",
+    "usedTimes": "{{count}}× verwendet, zuletzt {{date}} ({{document}})",
+    "editorHint": "Abteilung und Zustell-/STOP-Codes gehören hier hinein, damit sie auf PDFs erscheinen.",
+    "editorPlaceholder": "Empfänger, Strasse, PLZ, Ort eingeben…"
   }
 }

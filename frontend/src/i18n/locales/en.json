@@ -1691,5 +1691,27 @@
     "defaultDelivery": "default delivery",
     "defaultInvoice": "default invoice",
     "hint": "A new one-off address: type it into “Delivery Address (as printed)”. Department and delivery / STOP code belong in the address text so they print on the delivery note."
+  },
+  "documentAddresses": {
+    "change": "Change",
+    "editForDocument": "Edit text",
+    "doneEditing": "Done",
+    "resetToSaved": "Reset to saved address",
+    "useCustomerDefault": "Use customer default",
+    "enterOneOff": "Enter one-off address",
+    "modifiedForDoc": "Modified for this document",
+    "oneOff": "One-off address",
+    "customerMainFallback": "Customer main address",
+    "defaultOnSave": "Customer default — resolved on save",
+    "selectCustomerHint": "Select a customer to choose or enter addresses.",
+    "defaultTag": "Default",
+    "searchPlaceholder": "Filter addresses…",
+    "noMatches": "No matching addresses.",
+    "savedSection": "Saved addresses",
+    "usedSection": "Earlier one-off addresses",
+    "noneSaved": "No saved addresses.",
+    "usedTimes": "{{count}}× used, last {{date}} ({{document}})",
+    "editorHint": "Department and delivery / STOP codes belong here so they print on PDFs.",
+    "editorPlaceholder": "Enter recipient, street, ZIP, city…"
   }
 }
