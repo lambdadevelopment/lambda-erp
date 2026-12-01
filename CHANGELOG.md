@@ -13,6 +13,28 @@ semver-governed public surface — a breaking change to a seam is a major bump.
 
 ## [Unreleased]
 
+## [1.4.40] - 2026-12-01
+
+- **Supplier invoice number & date (`bill_no`, `bill_date`) on Purchase Invoice.**
+  Adds nullable `bill_no` and `bill_date` columns (migration #75 with index on
+  `(company, supplier, bill_no)`), trims whitespace while preserving leading
+  zeros and dashes verbatim, and rejects duplicate `bill_no` values per
+  `(company, supplier)` against already-submitted non-return Purchase Invoices
+  (Debit Notes, cancelled invoices, and other suppliers remain allowed).
+  Default `due_date` uses `bill_date` when given; `bill_no` is searchable via
+  `list_documents`, shown in the Purchase Invoice list/form (EN/DE/FR) and
+  commercial PDF header metadata, and documented in chat instructions for
+  uploaded supplier bills.
+- **Purchase Order delivery date & Journal Entry invoice references in the UI.**
+  Exposes `Purchase Order.schedule_date` (*Delivery Date*) on the form and in
+  PDF `meta_fields`, and adds `reference_doctype` / `reference_name` to the
+  *Journal Entry* account rows (clickable to the referenced invoice in
+  read-only view).
+- **Document form polish.** Bumps the unified address editor textarea to 5 rows
+  (`leading-relaxed`) so 5-line addresses do not clip, and adds bottom padding
+  plus a closing table border to wide child-table scroll containers so the
+  horizontal scrollbar stays clear of the last row.
+
 ## [1.4.39] - 2026-12-01
 
 - **Unified Invoice & Delivery Address block on sales documents.** Quotations,

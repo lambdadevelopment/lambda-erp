@@ -297,6 +297,8 @@ def _render_commercial_pdf(doctype, name, doc, contract, layout=None, blocked=No
         meta_fields.append({"label": "Valid Till", "value": doc["valid_till"]})
     if doc.get("delivery_date"):
         meta_fields.append({"label": "Delivery Date", "value": doc["delivery_date"]})
+    elif doc.get("schedule_date"):
+        meta_fields.append({"label": "Delivery Date", "value": doc["schedule_date"]})
     if doc.get("return_against"):
         meta_fields.append({"label": "Return Against", "value": doc["return_against"]})
     if doc.get("status"):

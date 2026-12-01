@@ -63,6 +63,9 @@ export function linkRefHref(linkDoctype: string | undefined | null, value: strin
     // to this account, which is what users actually want to see.
     return `/reports/general-ledger?account=${encodeURIComponent(value)}`;
   }
+  if (getDoctypeConfig(linkDoctype)) {
+    return `/app/${linkDoctype}/${encodeURIComponent(value)}`;
+  }
   // cost_center / company / anything else: no destination yet.
   return null;
 }
@@ -1069,7 +1072,7 @@ export default function DocumentFormPage() {
     if (isNew && config) {
       const defaults: any = {};
       config.fields.forEach((f) => {
-        if (f.type === "date" && f.name !== "valid_from" && f.name !== "valid_upto" && f.name !== "bill_date") {
+        if (f.type === "date" && f.name !== "valid_from" && f.name !== "valid_upto" && f.name !== "bill_date" && f.name !== "schedule_date") {
           defaults[f.name] = formatLocalDate();
         } else {
           defaults[f.name] = f.default ?? "";
