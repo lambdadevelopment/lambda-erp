@@ -820,3 +820,13 @@ jobs:
         env:
           LAMBDA_ERP_TEST_DB: postgresql://postgres:postgres@localhost:5432/lambda_test
         run: python -m tests.test_multi_instance
+
+      - name: Purchase invoice supplier bill_no & bill_date — SQLite
+        if: matrix.shard == 3
+        run: python -m tests.test_purchase_invoice_bill_no
+
+      - name: Purchase invoice supplier bill_no & bill_date — PostgreSQL
+        if: matrix.shard == 3
+        env:
+          LAMBDA_ERP_TEST_DB: postgresql://postgres:postgres@localhost:5432/lambda_test
+        run: python -m tests.test_purchase_invoice_bill_no

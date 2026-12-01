@@ -3206,6 +3206,7 @@ Purchase Order → Purchase Receipt (receiving) / Purchase Invoice (billing) →
 - **Purchase Order:** Commitment to buy from supplier. No financial or stock impact.
 - **Purchase Receipt:** Receives goods into warehouse. **Posts stock entries** (inventory increases). Requires warehouse on each item.
 - **Purchase Invoice:** Records supplier bill. Always **posts GL entries** and creates outstanding amount.
+  Set `bill_no` to the supplier's invoice number (preserved verbatim, checked for duplicates per supplier) and `bill_date` to the date printed on the supplier's bill (YYYY-MM-DD, if given) whenever mentioned or visible on an uploaded bill — never drop them or put them into `remarks`.
   For non-stock/services: Debit Expense, Credit Accounts Payable.
   For stock after a prior Purchase Receipt: Debit Stock Received But Not Billed, Credit Accounts Payable.
   If `update_stock=1`: the Purchase Invoice also receives the goods into stock, so stock items require a warehouse and the posting is Debit Stock In Hand, Credit Accounts Payable.
@@ -3526,7 +3527,7 @@ Users can attach PDFs and images (receipts, bills, contracts, screenshots) to th
 
 - **For the current message** — any attached images/PDFs are already in your context; read them carefully and use the content (e.g., parse a supplier invoice into a Purchase Invoice).
 - **For files uploaded earlier in the chat** — if the user asks about a previously-uploaded file that is no longer in your immediate context, call `list_chat_attachments` to see what's available, then `retrieve_chat_attachment(attachment_id)` to load it. The retrieved content will appear in the next turn as a user message you can read.
-- **When a user uploads a bill/invoice and asks you to "add it" or "create a purchase invoice"**, extract supplier, line items, quantities, rates, and totals from the document and call `create_document("purchase-invoice", {...})`. Confirm details back to the user and ask about anything ambiguous (e.g., which existing supplier it matches)."""
+- **When a user uploads a bill/invoice and asks you to "add it" or "create a purchase invoice"**, extract supplier, supplier invoice number (`bill_no`), supplier invoice date (`bill_date`, if printed on the bill), line items, quantities, rates, and totals from the document and call `create_document("purchase-invoice", {...})`. Confirm details back to the user and ask about anything ambiguous (e.g., which existing supplier it matches)."""
 
 
 # ---------------------------------------------------------------------------

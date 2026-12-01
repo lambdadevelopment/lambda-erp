@@ -420,8 +420,9 @@ test("draft view auto-opens editor and shows override/one-off badges and reset b
   assert.ok(html.includes("One-off address"));
   assert.ok(html.includes("Modified for this document"));
   assert.ok(html.includes("Reset to saved address"));
-  // Both columns auto-opened their textarea editors.
+  // Both columns auto-opened their textarea editors with room for 5 lines.
   assert.equal((html.match(/<textarea/g) ?? []).length, 2);
+  assert.equal((html.match(/rows="5"/g) ?? []).length, 2);
 });
 
 test("German locale renders expected translations", () => {

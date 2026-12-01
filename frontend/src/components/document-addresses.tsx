@@ -535,12 +535,12 @@ function EditableAddressCard({
         <div className="space-y-2">
           <textarea
             ref={textareaRef}
-            rows={4}
+            rows={5}
             aria-label={title}
             placeholder={t("documentAddresses.editorPlaceholder", {
               defaultValue: "Enter recipient, street, ZIP, city…",
             })}
-            className="block w-full rounded-lg bg-surface px-3 py-2 text-sm text-fg ring-1 ring-line transition-all placeholder:text-fg-muted/70 focus:outline-none focus:ring-2 focus:ring-brand/30"
+            className="block w-full rounded-lg bg-surface px-3 py-2 text-sm leading-relaxed text-fg ring-1 ring-line transition-all placeholder:text-fg-muted/70 focus:outline-none focus:ring-2 focus:ring-brand/30"
             value={display}
             onChange={(e) =>
               onChange({ [`${kind}_address_display`]: e.target.value })

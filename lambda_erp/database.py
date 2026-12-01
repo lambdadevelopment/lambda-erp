@@ -918,6 +918,8 @@ class Database:
                 supplier TEXT,
                 supplier_name TEXT,
                 posting_date TEXT,
+                bill_no TEXT,
+                bill_date TEXT,
                 due_date TEXT,
                 company TEXT,
                 currency TEXT DEFAULT 'USD',
@@ -3942,6 +3944,18 @@ def _m074_customer_notes(db: "Database") -> None:
     db.ensure_column("Sales Invoice", "customer_note", "TEXT")
 
 
+def _m075_purchase_invoice_bill_no(db: "Database") -> None:
+    """Supplier invoice number and date on Purchase Invoice (`bill_no`,
+    `bill_date`), plus an index for per-supplier duplicate checks and search."""
+    db.ensure_column("Purchase Invoice", "bill_no", "TEXT")
+    db.ensure_column("Purchase Invoice", "bill_date", "TEXT")
+    db.conn.execute(db._ddl(
+        'CREATE INDEX IF NOT EXISTS "ix_purchase_invoice_bill_no" '
+        'ON "Purchase Invoice" (company, supplier, bill_no)'
+    ))
+    db.conn.commit()
+
+
 Database.MIGRATIONS = [
     (1, "chat_message_session_id", _m001_chat_message_session_id),
     (2, "chat_session_user_id", _m002_chat_session_user_id),
@@ -4017,6 +4031,7 @@ Database.MIGRATIONS = [
     (72, "mail_log", _m072_mail_log),
     (73, "customer_terms", _m073_customer_terms),
     (74, "customer_notes", _m074_customer_notes),
+    (75, "purchase_invoice_bill_no", _m075_purchase_invoice_bill_no),
 ]
 
 

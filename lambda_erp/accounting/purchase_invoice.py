@@ -71,6 +71,9 @@ class PurchaseInvoice(Document):
         if not self.posting_date:
             self.posting_date = nowdate()
 
+        self._normalize_bill_fields()
+        self._validate_duplicate_bill_no()
+
         apply_external_source_defaults(self)
         from lambda_erp.workflow import apply_amount_only
         apply_amount_only(self)
@@ -97,7 +100,46 @@ class PurchaseInvoice(Document):
         self._data["outstanding_amount"] = flt(self.grand_total, 2)
 
         if not self.due_date:
-            self._data["due_date"] = add_days(self.posting_date, 30)
+            self._data["due_date"] = add_days(self.bill_date or self.posting_date, 30)
+
+    def _normalize_bill_fields(self):
+        """Trim surrounding whitespace on supplier bill_no / bill_date; empty becomes None."""
+        if "bill_no" in self._data and self._data["bill_no"] is not None:
+            trimmed = str(self._data["bill_no"]).strip()
+            self._data["bill_no"] = trimmed or None
+        if "bill_date" in self._data and self._data["bill_date"] is not None:
+            trimmed = str(self._data["bill_date"]).strip()
+            self._data["bill_date"] = trimmed or None
+
+    def _validate_duplicate_bill_no(self):
+        """Reject duplicate supplier invoice numbers per (company, supplier)
+        against already-submitted non-return Purchase Invoices. Returns (Debit
+        Notes) are exempt so a supplier credit note can reference the original
+        bill or carry its own number."""
+        if flt(self.get("is_return")):
+            return
+        bill_no = str(self._data.get("bill_no") or "").strip()
+        if not bill_no or not self.supplier or not self.company:
+            return
+        db = get_db()
+        if "bill_no" not in db._get_table_columns(self.DOCTYPE):
+            return
+        rows = db.sql(
+            'SELECT name FROM "Purchase Invoice" '
+            'WHERE company = ? AND supplier = ? '
+            '  AND docstatus = 1 '
+            '  AND COALESCE(discarded, 0) = 0 '
+            '  AND COALESCE(is_return, 0) = 0 '
+            '  AND name != ? '
+            "  AND LOWER(TRIM(COALESCE(bill_no, ''))) = LOWER(?) "
+            'LIMIT 1',
+            [self.company, self.supplier, self.name or "", bill_no],
+        )
+        if rows:
+            raise ValidationError(
+                f"Duplicate supplier invoice number '{bill_no}' for supplier {self.supplier}: "
+                f"already recorded on Purchase Invoice {rows[0]['name']}"
+            )
 
     def _set_supplier_name(self):
         if not self.supplier_name and self.supplier:
@@ -310,6 +352,9 @@ class PurchaseInvoice(Document):
         routed to Stock In Hand in _set_missing_accounts so the existing
         GL loop naturally books Dr Stock In Hand for those lines.
         """
+        self._normalize_bill_fields()
+        self._validate_duplicate_bill_no()
+
         if flt(self.get("update_stock")):
             sl_entries = self._get_stock_sl_entries()
             if sl_entries:

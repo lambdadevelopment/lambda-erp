@@ -413,6 +413,10 @@ const CONFIGS: Record<string, DoctypeConfig> = {
     amountField: "grand_total",
     fields: [
       { name: "supplier", label: "Supplier", type: "link", linkDoctype: "supplier", required: true },
+      { name: "bill_no", label: "Supplier Invoice No.", type: "text",
+        hint: "Invoice number from the supplier's bill. Checked for duplicates per supplier." },
+      { name: "bill_date", label: "Supplier Invoice Date", type: "date",
+        hint: "Date printed on the supplier's bill (if different from posting date)." },
       { name: "posting_date", label: "Posting Date", type: "date", required: true },
       { name: "pricing_date", label: "Pricing Date", type: "date",
         hint: "Prices and pricing rules valid on this date apply. Empty: the document date." },
@@ -455,8 +459,8 @@ const CONFIGS: Record<string, DoctypeConfig> = {
       { key: "taxes", label: "Taxes", fields: TAX_FIELDS },
     ],
     extraListColumns: [{ name: "supplier_name", label: "Supplier Name" }],
-    listColumns: ["name", "supplier", "posting_date", "grand_total", "outstanding_amount", "status"],
-    searchFields: ["name", "supplier", "supplier_name", "purchase_order", "return_against", "external_reference"],
+    listColumns: ["name", "supplier", "bill_no", "posting_date", "grand_total", "outstanding_amount", "status"],
+    searchFields: ["name", "supplier", "supplier_name", "bill_no", "purchase_order", "return_against", "external_reference"],
     canSubmit: true,
     canCancel: true,
     conversions: [

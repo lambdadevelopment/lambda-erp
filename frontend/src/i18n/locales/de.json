@@ -650,6 +650,8 @@
     "Customer": "Kunde",
     "Supplier": "Lieferant",
     "Due Date": "Fälligkeitsdatum",
+    "Supplier Invoice No.": "Lieferanten-Rechnungsnummer",
+    "Supplier Invoice Date": "Rechnungsdatum Lieferant",
     "Outstanding": "Offen",
     "Outstanding Amount": "Offener Betrag",
     "Item Code": "Artikelnr.",
@@ -1262,6 +1264,8 @@
       "shelf_life_exception": "Nur wenn die Charge weniger Resthaltbarkeit hat, als der Artikel verlangt: der genehmigte Grund, sie trotzdem zu liefern."
     },
     "purchase-invoice": {
+      "bill_no": "Rechnungsnummer von der Lieferantenrechnung. Wird pro Lieferant auf Duplikate geprüft.",
+      "bill_date": "Datum auf der Lieferantenrechnung (falls abweichend vom Buchungsdatum).",
       "pricing_date": "Es gelten die Preise und Preisregeln dieses Datums. Leer: das Belegdatum.",
       "warehouse": "Pflicht, wenn «Bestand aktualisieren» Ja ist: Die erhaltene Ware kommt in dieses Lager.",
       "location": "Pflicht, wenn das Lager Lagerplätze führt: der Platz, von dem die Ware genommen oder an den sie gelegt wird.",

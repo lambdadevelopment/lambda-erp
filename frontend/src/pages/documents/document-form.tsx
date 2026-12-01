@@ -590,11 +590,13 @@ function ChildTableEditor({
       : { discount_label: label });
   };
   const rateIndex = tableDef.fields.findIndex((f) => f.name === "rate");
+  const rowPadY = readOnly ? "py-2" : "py-1.5";
 
   return (
     <Card title={t(`tables.${tableDef.key}`, { defaultValue: tableDef.label })}>
-      <div className="-mx-6 overflow-x-auto px-6">
-        <table className="min-w-full divide-y divide-line text-sm">
+      {/* Bottom padding keeps the horizontal scrollbar clear of the last row. */}
+      <div className="-mx-6 overflow-x-auto px-6 pb-4">
+        <table className="min-w-full divide-y divide-line border-b border-line text-sm">
           <thead>
             <tr>
               <th className="px-2 py-2 text-left text-xs font-medium uppercase tracking-wide text-fg-muted">
@@ -616,11 +618,11 @@ function ChildTableEditor({
           <tbody className="divide-y divide-line">
             {rows.map((row, idx) => [
               <tr key={idx} className={hasDeduction(row) ? "[&>td]:pb-0" : undefined}>
-                <td className="px-2 py-1 text-fg-muted">{idx + 1}</td>
+                <td className={`px-2 ${rowPadY} align-top text-fg-muted`}>{idx + 1}</td>
                 {tableDef.fields.map((f) => {
                   const asFullPrice = f.name === "rate" && hasDeduction(row);
                   return (
-                    <td key={f.name} className={`px-2 py-1 align-top ${childCellWidthClass(f, readOnly)}`}>
+                    <td key={f.name} className={`px-2 ${rowPadY} align-top ${childCellWidthClass(f, readOnly)}`}>
                       <FieldRenderer
                         field={f}
                         value={asFullPrice ? fullPrice(row) : f.name === "amount" && hasDeduction(row)
@@ -636,7 +638,7 @@ function ChildTableEditor({
                   );
                 })}
                 {!readOnly && (
-                  <td className="px-2 py-1">
+                  <td className={`px-2 ${rowPadY} align-top`}>
                     <div className="flex flex-col items-start">
                       <Button
                         variant="ghost"
@@ -1067,7 +1069,7 @@ export default function DocumentFormPage() {
     if (isNew && config) {
       const defaults: any = {};
       config.fields.forEach((f) => {
-        if (f.type === "date" && f.name !== "valid_from" && f.name !== "valid_upto") {
+        if (f.type === "date" && f.name !== "valid_from" && f.name !== "valid_upto" && f.name !== "bill_date") {
           defaults[f.name] = formatLocalDate();
         } else {
           defaults[f.name] = f.default ?? "";

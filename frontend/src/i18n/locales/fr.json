@@ -650,6 +650,8 @@
     "Customer": "Client",
     "Supplier": "Fournisseur",
     "Due Date": "Date d'échéance",
+    "Supplier Invoice No.": "N° facture fournisseur",
+    "Supplier Invoice Date": "Date facture fournisseur",
     "Outstanding": "Encours",
     "Outstanding Amount": "Montant dû",
     "Item Code": "Code article",
@@ -1262,6 +1264,8 @@
       "shelf_life_exception": "Seulement si le lot a moins de durée de vie restante que l'article ne l'exige : le motif approuvé pour l'expédier malgré tout."
     },
     "purchase-invoice": {
+      "bill_no": "Numéro figurant sur la facture du fournisseur. Vérifié contre les doublons par fournisseur.",
+      "bill_date": "Date figurant sur la facture du fournisseur (si différente de la date de comptabilisation).",
       "pricing_date": "Les prix et règles de prix valables à cette date s'appliquent. Vide : la date du document.",
       "warehouse": "Obligatoire si « Mettre à jour le stock » est Oui : la marchandise reçue arrive dans cet entrepôt.",
       "location": "Obligatoire si l'entrepôt gère des emplacements : l'endroit d'où la marchandise est prise ou où elle est rangée.",

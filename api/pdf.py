@@ -95,7 +95,7 @@ class RenderedPDF:
 # closing text "Gültig bis {{ valid_till }}". Plain substitution, not Jinja:
 # unknown names stay as written.
 TEXT_PLACEHOLDERS = ("name", "customer_name", "party_name", "company", "transaction_date", "posting_date",
-                     "valid_till", "due_date", "delivery_date", "schedule_date", "currency")
+                     "bill_no", "bill_date", "valid_till", "due_date", "delivery_date", "schedule_date", "currency")
 _PLACEHOLDER = re.compile(r"\{\{\s*(" + "|".join(TEXT_PLACEHOLDERS) + r")\s*\}\}")
 
 
@@ -289,6 +289,10 @@ def _render_commercial_pdf(doctype, name, doc, contract, layout=None, blocked=No
         meta_fields.append({"label": "Date", "value": doc["transaction_date"]})
     if doc.get("due_date"):
         meta_fields.append({"label": "Due Date", "value": doc["due_date"]})
+    if doc.get("bill_no"):
+        meta_fields.append({"label": "Supplier Invoice No.", "value": doc["bill_no"]})
+    if doc.get("bill_date"):
+        meta_fields.append({"label": "Supplier Invoice Date", "value": doc["bill_date"]})
     if doc.get("valid_till"):
         meta_fields.append({"label": "Valid Till", "value": doc["valid_till"]})
     if doc.get("delivery_date"):
