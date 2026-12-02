@@ -13,7 +13,18 @@ semver-governed public surface — a breaking change to a seam is a major bump.
 
 ## [Unreleased]
 
-## [1.4.41] - 2026-12-02
+## [1.4.42] - 2026-12-02
+
+Includes everything listed under 1.4.41, which was tagged but never published:
+its Tests run hit a pre-existing hardcoded date (`2026-12-01`) in
+`tests/test_bugfix_142.py`, so the release gate stopped it.
+
+- **Date-independent Sales Order conversion tests.** Replaced hardcoded
+  `delivery_date` literals after `make_sales_order()` in `test_bugfix_142.py`,
+  `test_price_resolution.py`, and `test_addresses.py` with
+  `add_days(order.transaction_date, 14)`.
+
+## [1.4.41] - 2026-12-02 (not published)
 
 - **Azure AI Foundry LLM provider (`azure_foundry`) with EU/US Data Zone pricing.**
   Adds `LAMBDA_ERP_LLM_PROVIDER=azure_foundry` (`AZURE_FOUNDRY_API_KEY`,

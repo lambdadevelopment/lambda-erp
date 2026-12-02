@@ -13,6 +13,7 @@ from api.routers.masters import create_master_record
 from lambda_erp.exceptions import ValidationError
 from lambda_erp.selling.quotation import make_sales_order
 from lambda_erp.stock.delivery_note import make_delivery_note
+from lambda_erp.utils import add_days
 
 
 class Bugfix142(unittest.TestCase):
@@ -103,7 +104,7 @@ class Bugfix142(unittest.TestCase):
         self.assertEqual(float(self.line(qtn)['rate']), 10)
         self.rule(discount_percentage=20)
         so = make_sales_order(qtn['name'])
-        so.delivery_date = '2026-12-01'
+        so.delivery_date = add_days(so.transaction_date, 14)
         so.save()
         self.assertEqual(float(so.get('items')[0]['rate']), 10)
 

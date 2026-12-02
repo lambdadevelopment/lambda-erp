@@ -277,8 +277,9 @@ class PriceResolution(unittest.TestCase):
         services.update_document('item-price', price['name'], {'rate': 140})
         services.update_document('pricing-rule', rule['name'], {'rate': 130})
         self.assertEqual(services.load_document('quotation', quote['name'])['items'][0]['rate'], 90)
+        from lambda_erp.utils import add_days
         order = make_sales_order(quote['name'])
-        order.delivery_date = '2026-12-20'
+        order.delivery_date = add_days(order.transaction_date, 14)
         order.save()
         line = services.load_document('sales-order', order.name)['items'][0]
         self.assertEqual((line['rate'], line['price_source'], line['price_reference'], line['pricing_rule']),

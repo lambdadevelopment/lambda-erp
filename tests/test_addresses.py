@@ -127,8 +127,9 @@ class Addresses(unittest.TestCase):
         quotation = self.order('quotation', shipping_address=self.ward,
                                billing_address_display='General Hospital\nc/o Shared services\n3000 Capital')
         services.submit_document('quotation', quotation['name'])
+        from lambda_erp.utils import add_days
         order = make_sales_order(quotation['name'])
-        order.delivery_date = '2026-12-30'
+        order.delivery_date = add_days(order.transaction_date, 14)
         order.save()
         self.assertEqual((order.shipping_address, order.billing_address_display.splitlines()[1]),
                          (self.ward, 'c/o Shared services'))
