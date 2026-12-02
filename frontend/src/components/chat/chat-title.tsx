@@ -11,12 +11,12 @@ export function ChatTitle({ session }: { session: ChatSession }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
-  const pencil = useRef<HTMLButtonElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   function finish() {
     setDraft(null);
     setFailed(false);
-    requestAnimationFrame(() => pencil.current?.focus());
+    requestAnimationFrame(() => trigger.current?.focus());
   }
 
   async function save() {
@@ -35,11 +35,19 @@ export function ChatTitle({ session }: { session: ChatSession }) {
   }
 
   if (draft === null) return (
-    <div className="flex min-w-0 items-center gap-1">
-      <h1 title={session.title} className="truncate text-base font-semibold text-gray-500 md:text-lg">{session.title}</h1>
-      <button ref={pencil} className={iconButton} title={t("chat.rename")} aria-label={t("chat.rename")}
-        onClick={() => setDraft(session.title)}><Pencil size={15} /></button>
-    </div>
+    <h1 className="min-w-0">
+      <button
+        ref={trigger}
+        type="button"
+        title={`${session.title} — ${t("chat.rename")}`}
+        aria-label={`${session.title} — ${t("chat.rename")}`}
+        onClick={() => setDraft(session.title)}
+        className="group -ml-1.5 flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-base font-semibold text-gray-500 transition-colors hover:bg-surface-subtle hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 md:text-lg"
+      >
+        <span className="truncate">{session.title}</span>
+        <Pencil size={15} className="shrink-0 text-fg-muted/70 transition-colors group-hover:text-fg" />
+      </button>
+    </h1>
   );
 
   return (

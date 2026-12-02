@@ -67,6 +67,115 @@ class PricingTests(unittest.TestCase):
         self.assertAlmostEqual(cost_of_openai_call(
             "gpt-6-luna", NS(input_tokens=1_000, output_tokens=100)), .00015)
 
+    def test_azure_foundry_eu_and_us_pricing_short_and_long_context(self):
+        short_usage = NS(
+            input_tokens=10_000,
+            output_tokens=2_000,
+            input_tokens_details=NS(cached_tokens=4_000),
+        )
+        long_usage = NS(
+            input_tokens=300_000,
+            output_tokens=1_000,
+            input_tokens_details=NS(cached_tokens=290_000),
+        )
+
+        # EU Data Zone (switzerlandnorth)
+        eu_short = {
+            "gpt-6.2-astra": 0.15552,
+            "gpt-6.2-sol": 0.03888,
+            "gpt-6-astra": 0.1968,
+            "gpt-6.1-sol": 0.03888,
+            "gpt-6-luna": 0.001968,
+        }
+        eu_long = {
+            "gpt-6.2-astra": 0.5424,
+            "gpt-6.2-sol": 0.1356,
+            "gpt-6-astra": 1.026,
+            "gpt-6.1-sol": 0.1356,
+            "gpt-6-luna": 0.01026,
+        }
+        for model, dollars in eu_short.items():
+            with self.subTest(table="azure_foundry_eu", kind="short", model=model):
+                self.assertAlmostEqual(
+                    cost_of_openai_call(model, short_usage, pricing_table="azure_foundry_eu"),
+                    dollars,
+                )
+        for model, dollars in eu_long.items():
+            with self.subTest(table="azure_foundry_eu", kind="long", model=model):
+                self.assertAlmostEqual(
+                    cost_of_openai_call(model, long_usage, pricing_table="azure_foundry_eu"),
+                    dollars,
+                )
+                short_r = get_openai_rates(model, 272_000, pricing_table="azure_foundry_eu")
+                long_r = get_openai_rates(model, 272_001, pricing_table="azure_foundry_eu")
+                for key in ("input", "cached_input", "cache_write"):
+                    self.assertAlmostEqual(long_r[key], short_r[key] * 2)
+                if "cache_write_12h" in short_r:
+                    self.assertAlmostEqual(long_r["cache_write_12h"], short_r["cache_write_12h"] * 2)
+                self.assertAlmostEqual(long_r["output"], short_r["output"] * 1.5)
+
+        # US Data Zone (eastus2)
+        us_short = {
+            "gpt-6.2-astra": 0.14256,
+            "gpt-6.2-sol": 0.03564,
+            "gpt-6-astra": 0.1804,
+            "gpt-6.1-sol": 0.03564,
+            "gpt-6.1-terra": 0.01782,
+            "gpt-6-luna": 0.001804,
+        }
+        us_long = {
+            "gpt-6.2-astra": 0.4972,
+            "gpt-6.2-sol": 0.1243,
+            "gpt-6-astra": 0.9405,
+            "gpt-6.1-sol": 0.1243,
+            "gpt-6.1-terra": 0.06215,
+            "gpt-6-luna": 0.009405,
+        }
+        for model, dollars in us_short.items():
+            with self.subTest(table="azure_foundry_us", kind="short", model=model):
+                self.assertAlmostEqual(
+                    cost_of_openai_call(model, short_usage, pricing_table="azure_foundry_us"),
+                    dollars,
+                )
+        for model, dollars in us_long.items():
+            with self.subTest(table="azure_foundry_us", kind="long", model=model):
+                self.assertAlmostEqual(
+                    cost_of_openai_call(model, long_usage, pricing_table="azure_foundry_us"),
+                    dollars,
+                )
+                short_r = get_openai_rates(model, 272_000, pricing_table="azure_foundry_us")
+                long_r = get_openai_rates(model, 272_001, pricing_table="azure_foundry_us")
+                for key in ("input", "cached_input", "cache_write"):
+                    self.assertAlmostEqual(long_r[key], short_r[key] * 2)
+                if "cache_write_12h" in short_r:
+                    self.assertAlmostEqual(long_r["cache_write_12h"], short_r["cache_write_12h"] * 2)
+                self.assertAlmostEqual(long_r["output"], short_r["output"] * 1.5)
+
+    def test_active_provider_env_selects_pricing_table_and_fallback(self):
+        usage = NS(
+            input_tokens=10_000,
+            output_tokens=2_000,
+            input_tokens_details=NS(cached_tokens=4_000),
+        )
+        base_env = {
+            "LAMBDA_ERP_LLM_PROVIDER": "azure_foundry",
+            "AZURE_FOUNDRY_API_KEY": "az-test",
+            "AZURE_FOUNDRY_BASE_URL": "https://acct.openai.azure.com/openai/v1",
+        }
+        with patch.dict("os.environ", {**base_env, "AZURE_FOUNDRY_DATA_ZONE": "eu"}):
+            self.assertAlmostEqual(cost_of_openai_call("gpt-6.1-sol", usage), 0.03888)
+            # Unknown model falls back to gpt-6.1-sol within the EU table.
+            self.assertAlmostEqual(cost_of_openai_call("unknown-deployment", usage), 0.03888)
+            self.assertEqual(get_openai_rates("unknown-deployment")["input"], 2.40)
+
+        with patch.dict("os.environ", {**base_env, "AZURE_FOUNDRY_DATA_ZONE": "us"}):
+            self.assertAlmostEqual(cost_of_openai_call("gpt-6.1-sol", usage), 0.03564)
+            self.assertEqual(get_openai_rates("unknown-deployment")["input"], 2.20)
+
+        with patch.dict("os.environ", {**base_env, "AZURE_FOUNDRY_DATA_ZONE": "global"}):
+            self.assertAlmostEqual(cost_of_openai_call("gpt-6.1-sol", usage), 0.0324)
+            self.assertEqual(get_openai_rates("unknown-deployment")["input"], 2.00)
+
 
 class OrchestratorTests(unittest.TestCase):
     def test_step_limit_wrapup_uses_responses_without_tools_and_records_cost(self):
@@ -96,6 +205,32 @@ class OrchestratorTests(unittest.TestCase):
         self.assertTrue(any(i.get("type") == "function_call_output" for i in request["input"]))
         self.assertEqual(events[-1], {"type": "complete", "content": "No records changed."})
         self.assertAlmostEqual(settle.call_args.kwargs["actual_cost_usd"], .0324)
+        self.assertEqual(settle.call_args.kwargs["provider"], "openai")
+
+    def test_step_limit_wrapup_records_azure_foundry_provider_and_eu_cost(self):
+        from api import chat
+        create = Mock(return_value=NS(output=[], output_text="Done.",
+            usage=NS(input_tokens=10_000, output_tokens=2_000,
+                     input_tokens_details=NS(cached_tokens=4_000))))
+        client = NS(responses=NS(create=create))
+        messages = [{"role": "system", "content": "Use ERP tools."},
+                    {"role": "user", "content": "Check status."}]
+        events = []
+        async def event(value):
+            events.append(value)
+        env = {
+            "LAMBDA_ERP_LLM_PROVIDER": "azure_foundry",
+            "AZURE_FOUNDRY_API_KEY": "az-test",
+            "AZURE_FOUNDRY_BASE_URL": "https://plusmedica.openai.azure.com/openai/v1/",
+            "AZURE_FOUNDRY_DATA_ZONE": "eu",
+        }
+        with patch.dict("os.environ", env), \
+             patch.object(chat, "OpenAI", return_value=client), \
+             patch.object(chat.demo_limiter, "settle") as settle:
+            asyncio.run(chat.run_thinking_loop(messages, event, max_iterations=0,
+                                               user_info={"role": "admin"}))
+        self.assertEqual(settle.call_args.kwargs["provider"], "azure_foundry")
+        self.assertAlmostEqual(settle.call_args.kwargs["actual_cost_usd"], 0.03888)
 
     def test_sol_responses_tool_roundtrip_and_usage(self):
         from api import chat

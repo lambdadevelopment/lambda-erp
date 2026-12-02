@@ -40,7 +40,7 @@ from api.demo_limits import (
     is_demo_role,
     limiter as demo_limiter,
 )
-from api.llm_provider import client_kwargs, llm_configured, not_configured_message
+from api.llm_provider import client_kwargs, llm_configured, llm_settings, not_configured_message
 from api.providers import cost_of_openai_call, cost_of_transcription
 from api.routers.masters import create_master_record, update_master_record, delete_master_record
 from api.routers.analytics import DATASET_FILTER_DESCRIPTION
@@ -3828,7 +3828,7 @@ def _generate_report_spec_via_openai(
                 actual_cost_usd=cost_of_openai_call(model, usage),
                 ip=client_ip or "unknown",
                 role=user_role,
-                provider="openai",
+                provider=llm_settings().provider,
                 model=model,
                 prompt_tokens=int(getattr(usage, "input_tokens", 0) or 0) if usage else 0,
                 completion_tokens=int(getattr(usage, "output_tokens", 0) or 0) if usage else 0,
@@ -3938,7 +3938,7 @@ async def generate_title(
                 actual_cost_usd=cost_of_openai_call(title_model, usage),
                 ip=client_ip or "unknown",
                 role=user_role,
-                provider="openai",
+                provider=llm_settings().provider,
                 model=title_model,
                 prompt_tokens=int(getattr(usage, "input_tokens", 0) or 0) if usage else 0,
                 completion_tokens=int(getattr(usage, "output_tokens", 0) or 0) if usage else 0,
@@ -4424,7 +4424,7 @@ async def run_thinking_loop(
                 actual_cost_usd=cost_of_openai_call(model_name, usage),
                 ip=client_ip or "unknown",
                 role=user_role,
-                provider="openai",
+                provider=llm_settings().provider,
                 model=model_name,
                 prompt_tokens=int(getattr(usage, "prompt_tokens", 0) or 0) if usage else 0,
                 completion_tokens=int(getattr(usage, "completion_tokens", 0) or 0) if usage else 0,
@@ -4603,7 +4603,7 @@ async def run_thinking_loop(
             )
             demo_limiter.settle(
                 None, actual_cost_usd=cost_of_openai_call(_chat_model(), usage),
-                ip=client_ip or "unknown", role=user_role, provider="openai",
+                ip=client_ip or "unknown", role=user_role, provider=llm_settings().provider,
                 model=_chat_model(),
                 prompt_tokens=int(getattr(usage, "prompt_tokens", 0) or 0) if usage else 0,
                 completion_tokens=int(getattr(usage, "completion_tokens", 0) or 0) if usage else 0,
@@ -5219,7 +5219,7 @@ async def chat_websocket(
                     client_ip or "unknown",
                     cost_of_transcription(TRANSCRIPTION_MODEL, audio_seconds),
                     role=ws_user_role,
-                    provider="openai",
+                    provider=llm_settings().provider,
                     model=TRANSCRIPTION_MODEL,
                     session_id=data.get("session_id"),
                 )

@@ -13,6 +13,20 @@ semver-governed public surface — a breaking change to a seam is a major bump.
 
 ## [Unreleased]
 
+## [1.4.41] - 2026-12-02
+
+- **Azure AI Foundry LLM provider (`azure_foundry`) with EU/US Data Zone pricing.**
+  Adds `LAMBDA_ERP_LLM_PROVIDER=azure_foundry` (`AZURE_FOUNDRY_API_KEY`,
+  `AZURE_FOUNDRY_BASE_URL`, and `AZURE_FOUNDRY_DATA_ZONE=global|eu|us`) for
+  customer-owned Azure AI Foundry accounts accessed via their OpenAI-compatible
+  v1 endpoint. Adds verified `AZURE_FOUNDRY_EU_PRICING` (`switzerlandnorth`) and
+  `AZURE_FOUNDRY_US_PRICING` (`eastus2`) tables in `api/providers.py`, resolves
+  the active provider's `pricing_table` automatically in `get_openai_rates()`
+  and `cost_of_openai_call()`, and records the active provider in
+  `demo_limiter.settle()` / `record()` instead of hardcoded `"openai"`.
+- **Clickable chat title for inline rename.** Clicking anywhere on the chat
+  title (not just the pencil icon) now opens the inline rename input.
+
 ## [1.4.40] - 2026-12-01
 
 - **Supplier invoice number & date (`bill_no`, `bill_date`) on Purchase Invoice.**
