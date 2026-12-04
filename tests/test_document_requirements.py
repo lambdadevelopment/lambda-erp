@@ -190,7 +190,7 @@ class RequirementsTest(unittest.TestCase):
         ])
         events=[]
         async def event(e): events.append(e)
-        with patch.object(chat,'_orchestrator_turn',side_effect=lambda *args: next(responses)), \
+        with patch.object(chat,'_orchestrator_turn',side_effect=lambda *args, **kwargs: next(responses)), \
              patch.object(chat,'refresh_auth_principal',side_effect=lambda user:user):
             asyncio.run(chat.run_thinking_loop([],event,session_id=sid,user_info={'role':'manager'},max_iterations=2))
         result=next(e for e in events if e['type']=='tool_result')

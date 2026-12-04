@@ -33,7 +33,7 @@ async def _turn(calls, user, *, session_id=None):
         return fn(*args, **kwargs)
 
     with patch.object(chat, "OpenAI", return_value=NS()), \
-         patch.object(chat, "_orchestrator_turn", side_effect=lambda *a: next(responses)), \
+         patch.object(chat, "_orchestrator_turn", side_effect=lambda *a, **k: next(responses)), \
          patch.object(chat.asyncio, "to_thread", new=inline_thread), \
          patch.object(chat.demo_limiter, "settle"), \
          patch.object(chat.demo_limiter, "reserve", return_value=(None, None)):

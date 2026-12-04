@@ -267,7 +267,7 @@ def check_attachments():
         services.submit_document("purchase-invoice", services.create_document("purchase-invoice", {
             "company": "Test Co", "supplier": "SUP", "posting_date": "2026-11-12",
             "items": [{"item_code": "S", "qty": 1, "rate": 73.91, "warehouse": "A"}]})["name"])
-        assert "purchase invoices: 1 submitted" in chat_module.build_system_prompt(admin_principal)
+        assert "purchase invoices: submitted records from 2026-11-12 to 2026-11-12" in chat_module.build_system_prompt(admin_principal)
         for restricted in (blind_principal, principal):
             prompt = chat_module.build_system_prompt(restricted)
             assert "purchase invoices:" not in prompt and "73.91" not in prompt, prompt[-600:]

@@ -13,6 +13,20 @@ semver-governed public surface — a breaking change to a seam is a major bump.
 
 ## [Unreleased]
 
+## [1.4.43] - 2026-12-04
+
+- **Chat title truncation fix.** Moved `-ml-1.5` onto the wrapping `<h1 className="... flex min-w-0 flex-1">` in `ChatTitle` so `<button max-w-full>` no longer shrinks 6px below its own content and immediately ellipsizes short titles; widened the inline rename input cap from `max-w-md` to `max-w-xl`.
+- **LLM prompt-caching architecture.**
+  - Reordered `build_system_prompt()` so all static guidance precedes a trailing `## Current Session & Workspace Context` block (today's date, current user, companies, analytics date ranges, item units), making 99.6% of the system prompt byte-identical across turns and users of the same role.
+  - Removed volatile exact `row_count`s from `_prompt_analytics_context()` so submitting an invoice or payment no longer invalidates active chat caches, and switched `_prompt_uom_context()` to `SELECT DISTINCT stock_uom`.
+  - Forwarded `prompt_cache_key` (`lambda-erp:<session_id>`) to `client.responses.create(...)`, cached `_with_intent(build_tools(...))` across loop iterations, and reused the exact same tool schemas on the step-limit wrap-up (`tool_choice="none"`) instead of busting the cache.
+  - Changed `build_conversation()` to evict history past 20 messages in batches of 10 (`HISTORY_EVICTION_BATCH = 10`) instead of shifting the prefix on every turn.
+- **Chat context & attachment reliability fixes.**
+  - Preserved attachment-only user messages in `build_conversation()` via `[Attached: filename (id=...)]` stubs and fixed `run_session_turn()` so empty-text uploads always reach the LLM instead of being silently dropped.
+  - Aligned the chat loop's tool-result size bound with its 50k-character default (or `LAMBDA_ERP_TOOL_RESULT_MAX_CHARS` when set) and removed the blind `[:50000]` slice that could sever JSON mid-string.
+  - Added `TEXT_ATTACHMENT_LIMIT = 50_000` for inline `text/csv` and `text/plain` attachments.
+  - Skipped redundant auto-title LLM calls when a session was already manually renamed (`title_is_manual = 1`), fixed the stale "two paths" analytics note in the system prompt, and reported the live configured provider in chat logs/`llm_provider` events.
+
 ## [1.4.42] - 2026-12-02
 
 Includes everything listed under 1.4.41, which was tagged but never published:

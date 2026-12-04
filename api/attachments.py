@@ -49,6 +49,7 @@ OFFICE_MIME_TYPES = {
 
 # Plain-text formats — inlined into the prompt as text (no file part needed).
 TEXT_MIME_TYPES = {"text/csv", "text/plain"}
+TEXT_ATTACHMENT_LIMIT = 50_000
 
 # Structured bank uploads are retained as ordinary chat attachments, but are
 # never dumped wholesale into the LLM context. Dedicated deterministic tools
@@ -445,6 +446,12 @@ def build_multimodal_content(attachment: dict) -> dict:
         return {"type": "text", "text": email_summary(attachment)}
     if mime in TEXT_MIME_TYPES or mime.startswith("text/"):
         text = attachment["data"].decode("utf-8", errors="replace")
+        if len(text) > TEXT_ATTACHMENT_LIMIT:
+            total_chars = len(text)
+            text = (
+                text[:TEXT_ATTACHMENT_LIMIT]
+                + f"\n[… truncated: showing first {TEXT_ATTACHMENT_LIMIT:,} of {total_chars:,} characters]"
+            )
         return {"type": "text", "text": f"[File: {filename}]\n{text}"}
     if mime == "application/pdf":
         data_b64 = base64.b64encode(attachment["data"]).decode("ascii")

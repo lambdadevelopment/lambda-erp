@@ -179,6 +179,103 @@ class ChatStepTests(unittest.TestCase):
         self.assertEqual(steps, [{'tool': 'get_current_time', 'intent': 'Datum prüfen', 'args': {},
                                   'success': True, 'summary': steps[0]['summary']}])
 
+    def test_attachment_only_messages_survive_history_and_run_session_turn(self):
+        import asyncio
+        from types import SimpleNamespace as NS
+        from unittest.mock import patch
+        from api import chat
+        sid = 'att-only-1'
+        self._session(sid)
+        chat.save_chat_message(
+            sid, 'user', '',
+            metadata={'attachments': [{'id': 'a1', 'filename': 'bill.pdf', 'mime_type': 'application/pdf'}]},
+        )
+        convo = chat.build_conversation(sid)
+        self.assertEqual(len(convo), 1)
+        self.assertEqual(convo[0]['role'], 'user')
+        self.assertIn('bill.pdf', convo[0]['content'])
+        self.assertIn('a1', convo[0]['content'])
+
+        seen_messages = []
+
+        def fake_turn(client, messages, tools, max_tokens, **kwargs):
+            seen_messages.append(list(messages))
+            return NS(content='Saw the PDF.', tool_calls=[]), None
+
+        fake_att = [{'id': 'a1', 'filename': 'bill.pdf', 'mime_type': 'application/pdf', 'data': b'%PDF-1.4'}]
+        with patch.dict('os.environ', {'OPENAI_API_KEY': 'test-key'}), \
+             patch.object(chat, 'OpenAI', return_value=NS()), \
+             patch.object(chat, '_orchestrator_turn', side_effect=fake_turn), \
+             patch.object(chat, 'generate_title', side_effect=lambda *a, **k: None), \
+             patch('api.attachments.get_attachments_by_ids', return_value=fake_att), \
+             patch.object(chat.demo_limiter, 'settle'):
+            reply = asyncio.run(chat.run_session_turn(
+                sid, '', {'name': 'u1', 'role': 'admin'}, lambda _e: asyncio.sleep(0),
+                attachment_ids=['a1'], attachments_user_id='u1',
+            ))
+        self.assertEqual(reply, 'Saw the PDF.')
+        user_msg = seen_messages[0][-1]
+        self.assertEqual(user_msg['role'], 'user')
+        self.assertIsInstance(user_msg['content'], list)
+        self.assertEqual(user_msg['content'][0]['type'], 'file')
+
+        # Follow-up turn still sees the attachment stub from Turn 1.
+        chat.save_chat_message(sid, 'user', 'What was the total?')
+        convo2 = chat.build_conversation(sid)
+        self.assertEqual([m['role'] for m in convo2], ['user', 'assistant', 'user'])
+        self.assertIn('bill.pdf', convo2[0]['content'])
+
+    def test_batched_history_eviction_keeps_prefix_stable(self):
+        from api import chat
+        sid = 'batch-evict-1'
+        self._session(sid)
+        for i in range(40):
+            role = 'user' if i % 2 == 0 else 'assistant'
+            chat.save_chat_message(sid, role, f'msg-{i}')
+            total = i + 1
+            convo = chat.build_conversation(sid, limit=20)
+            if total < 30:
+                self.assertEqual(convo[0]['content'], 'msg-0', f'total={total}')
+                self.assertEqual(len(convo), total)
+            elif total < 40:
+                self.assertEqual(convo[0]['content'], 'msg-10', f'total={total}')
+                self.assertEqual(len(convo), total - 10)
+            else:
+                self.assertEqual(convo[0]['content'], 'msg-20', f'total={total}')
+                self.assertEqual(len(convo), 20)
+
+    def test_manual_title_skips_llm_title_generation(self):
+        import asyncio
+        from types import SimpleNamespace as NS
+        from unittest.mock import Mock, patch
+        from api import chat
+        sid = 'manual-title-1'
+        self._session(sid)
+        chat.update_session_title(sid, 'My Custom Chat')
+        chat.save_chat_message(sid, 'user', 'Hello there')
+        gen = Mock()
+        with patch.dict('os.environ', {'OPENAI_API_KEY': 'test-key'}), \
+             patch.object(chat, 'OpenAI', return_value=NS()), \
+             patch.object(chat, '_orchestrator_turn', return_value=(NS(content='Hi!', tool_calls=[]), None)), \
+             patch.object(chat, 'generate_title', new=gen), \
+             patch.object(chat.demo_limiter, 'settle'):
+            asyncio.run(chat.run_session_turn(
+                sid, 'Hello there', {'name': 'u1', 'role': 'admin'}, lambda _e: asyncio.sleep(0),
+            ))
+        gen.assert_not_called()
+
+    def test_system_prompt_static_prefix_and_no_volatile_counts(self):
+        from api import chat
+        p1 = chat.build_system_prompt({'full_name': 'Alice', 'role': 'admin'})
+        p2 = chat.build_system_prompt({'full_name': 'Bob', 'role': 'admin'})
+        marker = '## Current Session & Workspace Context'
+        self.assertIn(marker, p1)
+        self.assertGreater(p1.index(marker), p1.index('## File Attachments'))
+        # Static prefix before dynamic context is byte-identical across users of the same role.
+        self.assertEqual(p1.split(marker)[0], p2.split(marker)[0])
+        self.assertNotIn('two paths', p1)
+        self.assertIn('Answering data questions — three paths', p1)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

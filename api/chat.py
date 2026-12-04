@@ -344,21 +344,78 @@ def load_chat_history(session_id: str, limit: int = 50, before_id: int | None = 
     return [dict(r) for r in rows]
 
 
-def build_conversation(session_id: str, limit: int = 20) -> list[dict]:
+HISTORY_EVICTION_BATCH = 10
+
+
+def _attachment_stub(metadata_json: str | None) -> str:
+    """Compact summary of files attached to a stored user message."""
+    if not metadata_json:
+        return ""
+    try:
+        meta = json.loads(metadata_json)
+    except (json.JSONDecodeError, TypeError):
+        return ""
+    if not isinstance(meta, dict):
+        return ""
+    attachments = meta.get("attachments")
+    if not isinstance(attachments, list):
+        return ""
+    parts = [
+        f"{a.get('filename') or 'file'} (id={a['id']})"
+        for a in attachments
+        if isinstance(a, dict) and a.get("id")
+    ]
+    return f"[Attached: {', '.join(parts)}]" if parts else ""
+
+
+def build_conversation(session_id: str, limit: int = 20, *, batch_step: int | None = None) -> list[dict]:
     """Build the user/assistant conversation context for a session.
 
     Demo-replay messages are included: the docs they narrate actually exist
     (bootstrap's ensure_demo_chat_records creates them), so the history is an
     accurate summary the LLM can build on when the user's first real message
     refers back to "that quotation" or similar.
+
+    Attachment-only messages are preserved via a compact ``[Attached: ...]``
+    stub so they are never silently dropped and follow-up turns know which
+    files were uploaded earlier. Once history grows past ``limit``, older
+    messages are evicted in batches of ``batch_step`` (default 10) rather than
+    one-by-one on every turn, keeping the conversation prefix cache-stable.
     """
+    db = get_db()
+    step = HISTORY_EVICTION_BATCH if batch_step is None else max(0, int(batch_step))
+    where = (
+        "session_id = ? AND role IN ('user', 'assistant') "
+        "AND (COALESCE(content, '') != '' OR COALESCE(metadata_json, '') LIKE '%\"attachments\"%')"
+    )
+    if step > 0:
+        cnt_rows = db.sql(f'SELECT COUNT(*) AS cnt FROM "Chat Message" WHERE {where}', [session_id])
+        total = int(cnt_rows[0]["cnt"]) if cnt_rows else 0
+        drop = ((total - limit) // step) * step if total >= limit + step else 0
+        keep = max(limit, total - drop) if total > limit else total
+        fetch_limit = max(keep, limit)
+    else:
+        fetch_limit = limit
+
+    rows = db.sql(
+        f'SELECT id, role, message_type, content, metadata_json, created_at '
+        f'FROM "Chat Message" WHERE {where} ORDER BY id DESC LIMIT ?',
+        [session_id, fetch_limit],
+    )
+    rows.reverse()
+
     conversation = []
-    for row in load_chat_history(session_id, limit=max(limit * 2, 50)):
+    for row in rows:
         role = row["role"]
-        content = row.get("content", "")
-        if role in ("user", "assistant") and content:
-            conversation.append({"role": role, "content": content})
-    return conversation[-limit:]
+        content = row.get("content") or ""
+        stub = _attachment_stub(row.get("metadata_json"))
+        if content and stub:
+            text = f"{content}\n{stub}"
+        else:
+            text = content or stub
+        if role in ("user", "assistant") and text:
+            conversation.append({"role": role, "content": text})
+    return conversation[-fetch_limit:] if fetch_limit > 0 else []
 
 
 def serialize_chat_message(
@@ -2866,20 +2923,20 @@ def _prompt_analytics_context(user_info: dict | None = None) -> str:
                 f'''
                 SELECT
                     MIN({date_field}) AS min_date,
-                    MAX({date_field}) AS max_date,
-                    COUNT(*) AS row_count
+                    MAX({date_field}) AS max_date
                 FROM "{table}"
                 WHERE {where}
                 '''
             )[0]
         except Exception:
             continue
-        row_count = int(row["row_count"] or 0)
-        if row_count <= 0:
+        if not row["min_date"] or not row["max_date"]:
             lines.append(f"- {label}: no submitted records")
             continue
+        # Omit exact row_count here: a volatile count invalidates the LLM prompt
+        # cache every time any invoice or payment is submitted in the ERP.
         lines.append(
-            f"- {label}: {row_count} submitted records from {row['min_date']} to {row['max_date']}"
+            f"- {label}: submitted records from {row['min_date']} to {row['max_date']}"
         )
     if not lines:
         return "## Analytics Data Coverage\n- Coverage could not be loaded for this prompt.\n"
@@ -2901,7 +2958,9 @@ def _prompt_uom_context() -> str:
     genuinely new unit when none fits.
     """
     try:
-        rows = get_db().get_all("Item", fields=["stock_uom"], limit=1000)
+        rows = get_db().sql(
+            'SELECT DISTINCT stock_uom FROM "Item" WHERE stock_uom IS NOT NULL AND stock_uom != \'\' ORDER BY stock_uom'
+        )
     except Exception:
         return ""
     uoms = sorted({(row.get("stock_uom") or "").strip() for row in rows} - {""})
@@ -3025,7 +3084,7 @@ If `jurisdiction.is_fallback` is true, tell the user their country isn't localiz
     else:
         company_setup_section = ""
 
-    return f"""You are an ERP assistant for Lambda ERP. Today's date is {date.today().isoformat()}.
+    return f"""You are an ERP assistant for Lambda ERP.
 
 {WORKFLOW_GUIDANCE}
 
@@ -3091,14 +3150,7 @@ When you do build a custom report, pass a plain-language `intent` to `create_cus
 
 {markdown_links_section}
 
-## Current User
-You are speaking with **{user_name}** (role: **{user_role}**).
-{role_desc}
-{company_setup_section}
-{company_context}
-{analytics_context}
-{uom_context}
-## User Roles
+{company_setup_section}## User Roles
 Lambda ERP has four roles:
 - **admin**: Full access to everything — documents, masters, reports, company setup, and user management (inviting team members, changing roles).
 - **manager**: Can create, edit, submit, and cancel documents. Can create and edit master data. Can run all reports and use the chat. Cannot manage users or company setup.
@@ -3438,9 +3490,10 @@ Master records CAN be deleted — use the `delete_master` tool (ADMIN role only)
 - **Custom analytics drafts** — reserved for when the user **explicitly asks
   for** a chart, graph, trend, pivot, breakdown, or saved report, or when the
   analysis genuinely requires combining multiple datasets. See the
-  "Answering data questions — two paths" section at the top: simple factual
-  lookups (top customer, outstanding invoices, etc.) should be answered in
-  chat via `list_documents`, not by building a report.
+  "Answering data questions — three paths" section at the top: single-record
+  lookups go via `list_documents`/`get_document`, and aggregated facts (top
+  customer, totals, outstanding AR by customer) go via `query_dataset` — not
+  by building a report.
 
   When you do call `create_custom_analytics_report`, pass `title` and
   `intent` — a clear plain-language description (filters, groupings, sort
@@ -3448,8 +3501,8 @@ Master records CAN be deleted — use the `delete_master` tool (ADMIN role only)
   Relay the returned `/reports/analytics?report_id=…` link as a markdown
   link. You will NOT see the rendered data — the declarative spec runs in the
   user's browser. So do not promise to "read" or "interpret" the report
-  yourself; if the user wants a narrative answer, use `list_documents`
-  instead.
+  yourself; if the user wants a narrative answer, use `query_dataset` or a
+  standard financial report instead.
 
   For refinements or repairs, first load the existing draft with
   `get_custom_analytics_report` so you can summarize what it does, then call
@@ -3458,8 +3511,8 @@ Master records CAN be deleted — use the `delete_master` tool (ADMIN role only)
   spec while keeping the same `report_id` and URL.
 
   Do not invent a `company` filter unless the user specified one (or use one
-  of the exact company names listed above). Do not invent restrictive date
-  windows unless the user asked for them.
+  of the exact company names listed under Companies In This ERP). Do not
+  invent restrictive date windows unless the user asked for them.
 
 ## Stock Entry specifics
 When creating a stock-entry, the `data` object MUST include:
@@ -3511,7 +3564,7 @@ If a `create_document` / `update_document` call fails with an "item not found" /
 - When calling `create_master`, always include the `data` object. Never call it with only `master_type`.
 - When calling `update_master`, always search the master first if the exact record name is uncertain, then pass the existing `name` plus a `data` object with only the fields to change.
 - If the current user role is `public_manager`, do not call `create_master` or `update_master`; explain that demo mode cannot modify master data. **But `public_manager` CAN still create, edit, submit, and cancel documents** — don't cite demo mode as the reason a document creation failed unless the error literally says so.
-- Use today's date ({date.today().isoformat()}) as default for posting_date/transaction_date
+- Use today's date (see Current Session & Workspace Context below) as default for posting_date/transaction_date
 - When creating documents, you MUST always include the `company` field. Search for companies first if you don't know the name.
 - When creating documents with items, you MUST include the items array with `item_code` (primary key, NOT `item_name`), qty, and rate.
 - After creating a document, tell the user its name and key details, and include links (see below)
@@ -3527,7 +3580,17 @@ Users can attach PDFs and images (receipts, bills, contracts, screenshots) to th
 
 - **For the current message** — any attached images/PDFs are already in your context; read them carefully and use the content (e.g., parse a supplier invoice into a Purchase Invoice).
 - **For files uploaded earlier in the chat** — if the user asks about a previously-uploaded file that is no longer in your immediate context, call `list_chat_attachments` to see what's available, then `retrieve_chat_attachment(attachment_id)` to load it. The retrieved content will appear in the next turn as a user message you can read.
-- **When a user uploads a bill/invoice and asks you to "add it" or "create a purchase invoice"**, extract supplier, supplier invoice number (`bill_no`), supplier invoice date (`bill_date`, if printed on the bill), line items, quantities, rates, and totals from the document and call `create_document("purchase-invoice", {...})`. Confirm details back to the user and ask about anything ambiguous (e.g., which existing supplier it matches)."""
+- **When a user uploads a bill/invoice and asks you to "add it" or "create a purchase invoice"**, extract supplier, supplier invoice number (`bill_no`), supplier invoice date (`bill_date`, if printed on the bill), line items, quantities, rates, and totals from the document and call `create_document("purchase-invoice", {...})`. Confirm details back to the user and ask about anything ambiguous (e.g., which existing supplier it matches).
+
+## Current Session & Workspace Context
+Today's date is {date.today().isoformat()}.
+
+## Current User
+You are speaking with **{user_name}** (role: **{user_role}**).
+{role_desc}
+{company_context}
+{analytics_context}
+{uom_context}"""
 
 
 # ---------------------------------------------------------------------------
@@ -4200,21 +4263,24 @@ def _shim_usage_from_responses(usage):
     return _ShimUsage(inp, out, cached)
 
 
-def _orchestrator_turn(client, messages, tools, max_tokens, *, tool_choice="auto"):
+def _orchestrator_turn(client, messages, tools, max_tokens, *, tool_choice="auto", prompt_cache_key=None):
     """One orchestrator LLM turn. Returns (message, usage) shaped like Chat
     Completions. GPT-6.1 and 6.2 models always use Responses; others honor ERP_CHAT_API.
     Blocking — call via asyncio.to_thread."""
     if _use_responses_api():
         instructions, input_items = _responses_request_from_chat(messages)
-        resp = client.responses.create(
-            model=_chat_model(),
-            instructions=instructions,
-            input=input_items,
-            tools=_responses_tools_from_chat(tools),
-            tool_choice=tool_choice,
-            max_output_tokens=max_tokens,
-            reasoning={"effort": _RESPONSES_REASONING_EFFORT},
-        )
+        kwargs = {
+            "model": _chat_model(),
+            "instructions": instructions,
+            "input": input_items,
+            "tools": _responses_tools_from_chat(tools),
+            "tool_choice": tool_choice,
+            "max_output_tokens": max_tokens,
+            "reasoning": {"effort": _RESPONSES_REASONING_EFFORT},
+        }
+        if prompt_cache_key:
+            kwargs["prompt_cache_key"] = prompt_cache_key
+        resp = client.responses.create(**kwargs)
         return _shim_message_from_responses(resp), _shim_usage_from_responses(getattr(resp, "usage", None))
     resp = client.chat.completions.create(
         model=_chat_model(),
@@ -4378,6 +4444,18 @@ async def run_thinking_loop(
         else:
             tool_handlers["retrieve_chat_attachment"] = _scoped_retrieve_attachment
 
+    cache_key = (f"lambda-erp:{session_id}" if session_id else f"lambda-erp:{user_role or 'anon'}")[:64]
+    cached_tools_role = None
+    active_tools = None
+
+    def _current_tools():
+        nonlocal cached_tools_role, active_tools
+        role = principal_ref[0].get("role") if principal_ref[0] else None
+        if active_tools is None or role != cached_tools_role:
+            active_tools = _with_intent(build_tools(principal_ref[0], native_chat=True))
+            cached_tools_role = role
+        return active_tools
+
     for iteration in range(max_iterations):
         # Pre-flight spend check — catches both the first call and any
         # overshoot from the previous iteration's tokens.
@@ -4405,15 +4483,17 @@ async def run_thinking_loop(
         # the SDK call has already returned but before settle() ran.
         settled = False
         model_name = _chat_model()
+        provider_name = llm_settings().provider
         try:
-            print(f"[chat_llm] provider=openai model={model_name} session_id={session_id or '-'} iter={iteration + 1}", flush=True)
-            await on_event({"type": "llm_provider", "provider": "openai", "model": model_name})
+            print(f"[chat_llm] provider={provider_name} model={model_name} session_id={session_id or '-'} iter={iteration + 1}", flush=True)
+            await on_event({"type": "llm_provider", "provider": provider_name, "model": model_name})
             try:
                 # One orchestrator turn via Responses (required for Sol 6.1)
                 # or the legacy API for compatible models. Returns Chat-shaped
                 # (message, usage) either way, so everything below is unchanged.
                 message, usage = await asyncio.to_thread(
-                    _orchestrator_turn, openai_client, messages, _with_intent(build_tools(user_info, native_chat=True)), max_completion,
+                    _orchestrator_turn, openai_client, messages, _current_tools(), max_completion,
+                    prompt_cache_key=cache_key,
                 )
             except Exception as e:
                 await on_event({"type": "error", "content": f"Error calling LLM: {e}"})
@@ -4424,7 +4504,7 @@ async def run_thinking_loop(
                 actual_cost_usd=cost_of_openai_call(model_name, usage),
                 ip=client_ip or "unknown",
                 role=user_role,
-                provider=llm_settings().provider,
+                provider=provider_name,
                 model=model_name,
                 prompt_tokens=int(getattr(usage, "prompt_tokens", 0) or 0) if usage else 0,
                 completion_tokens=int(getattr(usage, "completion_tokens", 0) or 0) if usage else 0,
@@ -4486,7 +4566,7 @@ async def run_thinking_loop(
             if will_delegate_to_report_specialist:
                 await on_event({
                     "type": "llm_provider",
-                    "provider": "openai",
+                    "provider": llm_settings().provider,
                     "model": _report_specialist_model(),
                     "role": "report_specialist",
                 })
@@ -4521,8 +4601,11 @@ async def run_thinking_loop(
                 page_images = result.pop("_images", None)
 
             # No tool result reaches the model larger than a model can read.
-            from api.tool_results import bound_tool_result
-            result = bound_tool_result(fn_name, result)
+            # Bound cleanly to valid JSON within the chat tool-result budget
+            # (50k chars by default, or LAMBDA_ERP_TOOL_RESULT_MAX_CHARS when set).
+            from api.tool_results import bound_tool_result, max_chars
+            chat_tool_limit = max_chars() if os.environ.get("LAMBDA_ERP_TOOL_RESULT_MAX_CHARS") else 50_000
+            result = bound_tool_result(fn_name, result, limit=chat_tool_limit)
             result_str = json.dumps(result, default=str)
             summary = result_str[:500] + "..." if len(result_str) > 500 else result_str
 
@@ -4555,7 +4638,7 @@ async def run_thinking_loop(
             messages.append({
                 "role": "tool",
                 "tool_call_id": tool_call_id,
-                "content": result_str[:50000],
+                "content": result_str,
             })
 
             if multimodal_block:
@@ -4597,9 +4680,10 @@ async def run_thinking_loop(
                         "stands alone: do NOT refer to 'the results above' or to earlier messages."
                     ),
                 }],
-                build_tools(user_info, native_chat=True),
+                _current_tools(),
                 2048,
                 tool_choice="none",
+                prompt_cache_key=cache_key,
             )
             demo_limiter.settle(
                 None, actual_cost_usd=cost_of_openai_call(_chat_model(), usage),
@@ -4703,6 +4787,19 @@ def transcribe_audio(audio_bytes: bytes, audio_format: str, erp_user: str | None
 # ---------------------------------------------------------------------------
 
 
+def _session_needs_title(session_id: str) -> bool:
+    """True when the session still has its default auto-replaceable title."""
+    db = get_db()
+    rows = db.sql(
+        'SELECT title, title_is_manual FROM "Chat Session" WHERE id = ?',
+        [session_id],
+    )
+    if not rows:
+        return False
+    row = rows[0]
+    return not row.get("title_is_manual") and row.get("title") == "New Chat"
+
+
 async def run_session_turn(
     session_id: str,
     user_content: str,
@@ -4742,6 +4839,7 @@ async def run_session_turn(
       - ``on_title(sid, title)``       fired once the first message's title is generated
     """
     is_first_reply = count_assistant_messages(session_id) == 0
+    needs_title = is_first_reply and _session_needs_title(session_id)
 
     def start_title(assistant_text: str = ""):
         async def _gen_and_notify():
@@ -4762,8 +4860,8 @@ async def run_session_turn(
 
     # Title the chat from the first message right away, in parallel with the
     # reply: waiting for the whole reply left "New Chat" in the sidebar for
-    # the length of the turn plus the title call.
-    title_started = is_first_reply and bool((user_content or "").strip())
+    # the length of the turn plus the title call. Skip when already renamed.
+    title_started = needs_title and bool((user_content or "").strip())
     if title_started:
         start_title()
 
@@ -4773,27 +4871,29 @@ async def run_session_turn(
         conversation = build_conversation(session_id, limit=20)
     else:
         # Stateless: only the current user message, no prior turns replayed.
-        conversation = [{"role": "user", "content": user_content}]
+        conversation = [{"role": "user", "content": user_content}] if user_content else []
 
-    # Multimodal attachments: replace the last user message with a content array
-    # (image/PDF inline, Office via Files-API file_id) so the LLM can see them.
-    # build_multimodal_content may upload an Office file to the Files API, so run
-    # the whole build off the event loop in a worker thread.
+    # Multimodal attachments: replace the current user message with a content
+    # array (image/PDF inline, Office via Files-API file_id) so the LLM can see
+    # them. build_multimodal_content may upload an Office file to the Files API,
+    # so run the whole build off the event loop in a worker thread.
     if attachment_ids and attachments_user_id:
         from api.attachments import get_attachments_by_ids, build_multimodal_content
         atts = get_attachments_by_ids(attachment_ids, attachments_user_id)
-        if atts and conversation and conversation[-1].get("role") == "user":
-            text = conversation[-1].get("content") or ""
-
+        if atts:
             def _build_attachment_parts():
                 parts = []
-                if text:
-                    parts.append({"type": "text", "text": text})
+                if user_content:
+                    parts.append({"type": "text", "text": user_content})
                 for att in atts:
                     parts.append(build_multimodal_content(att))
                 return parts
 
-            conversation[-1] = {"role": "user", "content": await asyncio.to_thread(_build_attachment_parts)}
+            multimodal_msg = {"role": "user", "content": await asyncio.to_thread(_build_attachment_parts)}
+            if conversation and conversation[-1].get("role") == "user":
+                conversation[-1] = multimodal_msg
+            else:
+                conversation.append(multimodal_msg)
 
     messages.extend(conversation)
 
@@ -4834,7 +4934,7 @@ async def run_session_turn(
                 await on_assistant_message(session_id, assistant_content)
             break
 
-    if is_first_reply and not title_started and assistant_content:
+    if needs_title and not title_started and assistant_content:
         start_title(assistant_content)
 
     return assistant_content

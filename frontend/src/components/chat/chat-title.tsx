@@ -35,14 +35,14 @@ export function ChatTitle({ session }: { session: ChatSession }) {
   }
 
   if (draft === null) return (
-    <h1 className="min-w-0">
+    <h1 className="-ml-1.5 flex min-w-0 flex-1">
       <button
         ref={trigger}
         type="button"
         title={`${session.title} — ${t("chat.rename")}`}
         aria-label={`${session.title} — ${t("chat.rename")}`}
         onClick={() => setDraft(session.title)}
-        className="group -ml-1.5 flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-base font-semibold text-gray-500 transition-colors hover:bg-surface-subtle hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 md:text-lg"
+        className="group flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-base font-semibold text-gray-500 transition-colors hover:bg-surface-subtle hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 md:text-lg"
       >
         <span className="truncate">{session.title}</span>
         <Pencil size={15} className="shrink-0 text-fg-muted/70 transition-colors group-hover:text-fg" />
@@ -51,7 +51,7 @@ export function ChatTitle({ session }: { session: ChatSession }) {
   );
 
   return (
-    <form className="relative flex w-full max-w-md min-w-0 items-center gap-1"
+    <form className="relative flex w-full max-w-xl min-w-0 items-center gap-1"
       onSubmit={event => { event.preventDefault(); void save(); }}
       onKeyDown={event => { if (event.key === "Escape" && !saving) { event.preventDefault(); finish(); } }}>
       <input aria-label={t("chat.rename")} className="min-w-0 flex-1 rounded border border-line px-2 py-1 text-sm"

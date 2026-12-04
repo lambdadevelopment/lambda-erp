@@ -273,6 +273,100 @@ class OrchestratorTests(unittest.TestCase):
             chat._orchestrator_turn(client, [{"role": "user", "content": "Hi"}], [], 1024)
         self.assertEqual(create.call_args.kwargs["model"], "gpt-6.1-terra")
         self.assertEqual(create.call_args.kwargs["reasoning"], {"effort": "low"})
+        self.assertNotIn("prompt_cache_key", create.call_args.kwargs)
+
+    def test_orchestrator_forwards_prompt_cache_key_and_preserves_wrapup_tools(self):
+        import json
+        from api import chat
+        calls = []
+
+        def create(**kwargs):
+            calls.append(kwargs)
+            if len(calls) == 1:
+                return NS(
+                    output=[NS(type="function_call", call_id="c1", name="get_current_time", arguments="{}")],
+                    output_text="",
+                    usage=NS(input_tokens=100, output_tokens=20, input_tokens_details=NS(cached_tokens=0)),
+                )
+            return NS(
+                output=[],
+                output_text="Wrapped up cleanly.",
+                usage=NS(input_tokens=200, output_tokens=30, input_tokens_details=NS(cached_tokens=150)),
+            )
+
+        client = NS(responses=NS(create=create))
+        events = []
+
+        async def event(payload):
+            events.append(payload)
+
+        env = {
+            "LAMBDA_ERP_LLM_PROVIDER": "azure_foundry",
+            "AZURE_FOUNDRY_API_KEY": "az-test",
+            "AZURE_FOUNDRY_BASE_URL": "https://plusmedica.openai.azure.com/openai/v1/",
+            "AZURE_FOUNDRY_DATA_ZONE": "eu",
+        }
+        with patch.dict("os.environ", env), \
+             patch.object(chat, "OpenAI", return_value=client), \
+             patch.object(chat, "refresh_auth_principal", side_effect=lambda u: u), \
+             patch.object(chat.demo_limiter, "settle"):
+            asyncio.run(chat.run_thinking_loop(
+                [{"role": "system", "content": "Sys"}, {"role": "user", "content": "Check"}],
+                event,
+                session_id="sess-cache-1",
+                max_iterations=1,
+                user_info={"name": "u1", "role": "admin"},
+            ))
+
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0]["prompt_cache_key"], "lambda-erp:sess-cache-1")
+        self.assertEqual(calls[1]["prompt_cache_key"], "lambda-erp:sess-cache-1")
+        self.assertEqual(calls[1]["tool_choice"], "none")
+        # Wrap-up must send the exact same tool schemas (with step_label) to preserve prefix cache.
+        self.assertEqual(json.dumps(calls[0]["tools"], sort_keys=True), json.dumps(calls[1]["tools"], sort_keys=True))
+        provider_events = [e for e in events if e.get("type") == "llm_provider"]
+        self.assertTrue(provider_events)
+        self.assertEqual(provider_events[0]["provider"], "azure_foundry")
+
+    def test_chat_tool_result_bounds_to_valid_json_without_midstring_slice(self):
+        import json
+        from api import chat
+        big_rows = [{"id": i, "text": "x" * 350} for i in range(250)]  # ~95k chars, > 50k chat budget
+        replies = iter([
+            (NS(content="", tool_calls=[NS(id="c1", function=NS(name="get_current_time", arguments="{}"))]), None),
+            (NS(content="Done", tool_calls=[]), None),
+        ])
+        messages = [{"role": "user", "content": "Fetch"}]
+        env = {"OPENAI_API_KEY": "test-key"}
+        with patch.dict("os.environ", env, clear=False), \
+             patch.object(chat, "OpenAI", return_value=NS()), \
+             patch.object(chat, "_orchestrator_turn", side_effect=lambda *a, **k: next(replies)), \
+             patch.object(chat, "refresh_auth_principal", side_effect=lambda u: u), \
+             patch.dict(chat.TOOL_HANDLERS, {"get_current_time": lambda _args: big_rows}), \
+             patch.object(chat.demo_limiter, "settle"):
+            os_prev = __import__("os").environ.pop("LAMBDA_ERP_TOOL_RESULT_MAX_CHARS", None)
+            try:
+                asyncio.run(chat.run_thinking_loop(
+                    messages, lambda _e: asyncio.sleep(0), max_iterations=2, user_info={"role": "admin"},
+                ))
+            finally:
+                if os_prev is not None:
+                    __import__("os").environ["LAMBDA_ERP_TOOL_RESULT_MAX_CHARS"] = os_prev
+        tool_msg = next(m for m in messages if m["role"] == "tool")
+        self.assertLessEqual(len(tool_msg["content"]), 50_000)
+        parsed = json.loads(tool_msg["content"])
+        self.assertTrue(parsed["truncated"])
+        self.assertEqual(parsed["total"], 250)
+
+    def test_text_attachment_truncates_at_limit(self):
+        from api.attachments import TEXT_ATTACHMENT_LIMIT, build_multimodal_content
+        big = ("a,b,c\n" * 20_000).encode("utf-8")
+        part = build_multimodal_content({
+            "id": "t1", "filename": "huge.csv", "mime_type": "text/csv", "data": big,
+        })
+        self.assertEqual(part["type"], "text")
+        self.assertIn("truncated", part["text"])
+        self.assertLess(len(part["text"]), TEXT_ATTACHMENT_LIMIT + 200)
 
 
 class TitleTests(unittest.TestCase):
