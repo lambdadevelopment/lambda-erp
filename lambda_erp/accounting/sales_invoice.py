@@ -87,6 +87,9 @@ class SalesInvoice(Document):
             raise ValidationError("At least one item is required")
         if not self.posting_date:
             self.posting_date = nowdate()
+        if "payment_reference" in self._data and self._data["payment_reference"] is not None:
+            trimmed = str(self._data["payment_reference"]).strip()
+            self._data["payment_reference"] = trimmed or None
 
         apply_external_source_defaults(self)
         from lambda_erp.workflow import apply_amount_only

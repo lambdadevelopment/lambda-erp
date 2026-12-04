@@ -89,6 +89,7 @@ class RenderedPDF:
     modified: str | None
     status: str
     warnings: list
+    payment_reference: str | None = None
 
 
 # Placeholders the printed texts (intro and notes/terms) may use, e.g. a default
@@ -182,13 +183,14 @@ def render_pdf_for(doctype: str, name: str, doc: dict, layout=None, *, blocked=N
     contract = prepare(doctype, doc)
     kind = contract['profile'].kind
     tokens = contract['tokens']
+    captured: dict[str, str] = {}
     try:
         if kind == 'proposal':
             result = _render_proposal_pdf(name, doc, contract, layout, blocked)
         elif kind == 'commercial':
-            result = _render_commercial_pdf(doctype, name, doc, contract, layout, blocked)
+            result = _render_commercial_pdf(doctype, name, doc, contract, layout, blocked, captured=captured)
         elif doctype == 'Delivery Note':
-            result = _render_commercial_pdf(doctype, name, doc, contract, layout, blocked, file='delivery_note.html')
+            result = _render_commercial_pdf(doctype, name, doc, contract, layout, blocked, file='delivery_note.html', captured=captured)
             tokens = contract['core_tokens']
         elif doctype == 'Reservation':
             result = _render_reservation_pdf(name, doc, contract, layout, blocked)
@@ -200,10 +202,13 @@ def render_pdf_for(doctype: str, name: str, doc: dict, layout=None, *, blocked=N
     except Exception as exc:
         raise PDFError(f'PDF rendering failed for {doctype} {name}: {exc}', code='pdf_render_failed') from exc
     validate_rendered_pdf(result, tokens)
-    return RenderedPDF(result, doc.get('modified'), contract['status'], contract['warnings'])
+    return RenderedPDF(
+        result, doc.get('modified'), contract['status'], contract['warnings'],
+        payment_reference=captured.get('payment_reference'),
+    )
 
 
-def _finish(doctype, name, context, file, layout=None, blocked=None):
+def _finish(doctype, name, context, file, layout=None, blocked=None, *, captured=None):
     """Let plugins add to the context, then render it with `layout` (a PDF
     template) or the built-in `file`."""
     from api import pdf_templates
@@ -215,6 +220,11 @@ def _finish(doctype, name, context, file, layout=None, blocked=None):
                 pdf_templates.note_provided_variables(doctype, [key for key, value in extra.items() if value])
         except Exception as exc:
             raise PDFError('PDF context provider failed', code='pdf_context_failed') from exc
+
+    if captured is not None:
+        ref = context.get("payment_reference") or context.get("qr_reference")
+        if isinstance(ref, str) and ref.strip():
+            captured["payment_reference"] = ref.strip()
 
     if layout is not None:
         data, urls = pdf_templates.render_html(layout, context)
@@ -230,7 +240,7 @@ def _finish(doctype, name, context, file, layout=None, blocked=None):
     return HTML(string=template.render(**context), base_url=base_url).write_pdf()
 
 
-def _render_commercial_pdf(doctype, name, doc, contract, layout=None, blocked=None, file="document.html"):
+def _render_commercial_pdf(doctype, name, doc, contract, layout=None, blocked=None, file="document.html", *, captured=None):
     db = get_db()
     config = DOC_CONFIG.get(doctype)
     if not config:
@@ -391,6 +401,8 @@ def _render_commercial_pdf(doctype, name, doc, contract, layout=None, blocked=No
 
     # Deployment plugins may augment the context (e.g. a Swiss QR-bill image for
     # invoices). Provider errors must fail the export.
+    if captured is not None:
+        return _finish(doctype, name, context, file, layout, blocked, captured=captured)
     return _finish(doctype, name, context, file, layout, blocked)
 
 

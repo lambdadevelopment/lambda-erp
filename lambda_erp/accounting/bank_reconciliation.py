@@ -24,12 +24,69 @@ from lambda_erp.utils import _dict, flt, new_name, now
 
 
 _VOUCHER_TYPES = {"Payment Entry", "Journal Entry"}
+_INVOICE_REFERENCE_PROVIDERS: list = []
+
+
+def register_invoice_reference_provider(fn) -> None:
+    """Register a callable ``fn(doctype, invoice)`` returning printed payment
+    reference(s) (e.g. Swiss QR / QRR or ISO 11649 SCOR) for bank-reconciliation
+    matching. Complements the persisted ``payment_reference`` column for
+    deployments that derive references dynamically or for historical invoices."""
+    if fn not in _INVOICE_REFERENCE_PROVIDERS:
+        _INVOICE_REFERENCE_PROVIDERS.append(fn)
+
+
+def clear_invoice_reference_providers() -> None:
+    """Remove all registered invoice reference providers (used in tests)."""
+    _INVOICE_REFERENCE_PROVIDERS.clear()
 
 
 def _normalise(value: object) -> str:
     text = unicodedata.normalize("NFKD", str(value or ""))
     text = "".join(ch for ch in text if not unicodedata.combining(ch)).lower()
     return " ".join(re.findall(r"[a-z0-9]+", text))
+
+
+def _compact_ref(value: object) -> str:
+    """Normalise a structured payment or document reference without separators."""
+    return "".join(re.findall(r"[a-z0-9]+", _normalise(value)))
+
+
+def _refs_equal(a: str, b: str) -> bool:
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    # Purely numeric structured refs (e.g. 27-digit Swiss QRR) still match if
+    # one side dropped leading zeros, provided at least 6 significant digits match.
+    if a.isdigit() and b.isdigit():
+        sa, sb = a.lstrip("0"), b.lstrip("0")
+        return len(sa) >= 6 and sa == sb
+    return False
+
+
+def _invoice_payment_references(doctype: str, invoice: dict) -> list[str]:
+    refs: list[str] = []
+    stored = invoice.get("payment_reference")
+    if isinstance(stored, str) and stored.strip():
+        refs.append(stored.strip())
+    for provider in _INVOICE_REFERENCE_PROVIDERS:
+        extra = provider(doctype, invoice)
+        if isinstance(extra, str):
+            if extra.strip():
+                refs.append(extra.strip())
+        elif extra:
+            for item in extra:
+                if isinstance(item, str) and item.strip():
+                    refs.append(item.strip())
+    seen: set[str] = set()
+    out: list[str] = []
+    for ref in refs:
+        key = _compact_ref(ref)
+        if key and key not in seen:
+            seen.add(key)
+            out.append(ref)
+    return out
 
 
 def _transaction(name: str) -> dict:
@@ -128,6 +185,7 @@ def _public_transaction(tx: dict) -> dict:
         "counterparty_name": tx.get("counterparty_name"),
         "counterparty_iban_masked": mask_iban(tx.get("counterparty_iban") or ""),
         "structured_reference": tx.get("structured_reference"),
+        "structured_reference_type": tx.get("structured_reference_type"),
         "status": tx.get("status"),
         "reference_doctype": tx.get("reference_doctype"),
         "reference_name": tx.get("reference_name"),
@@ -188,19 +246,42 @@ def _invoice_candidates(tx: dict, limit: int) -> list[dict]:
         "description", "remittance_information", "reference_number",
         "structured_reference", "end_to_end_id", "counterparty_name",
     )))
+    compact_haystack = _compact_ref(haystack)
+    tx_structured_refs = []
+    for key in ("structured_reference", "reference_number"):
+        compact = _compact_ref(tx.get(key))
+        if compact and compact not in tx_structured_refs:
+            tx_structured_refs.append(compact)
+    tx_ref_type = (tx.get("structured_reference_type") or "").strip().upper()
+
     candidates: list[dict] = []
-    for doctype, party_field, party_name_field, ledger_field in (
-        ("Sales Invoice", "customer", "customer_name", "debit_to"),
-        ("Purchase Invoice", "supplier", "supplier_name", "credit_to"),
+    for doctype, party_field, party_name_field, ledger_field, extra_cols in (
+        ("Sales Invoice", "customer", "customer_name", "debit_to", "payment_reference"),
+        ("Purchase Invoice", "supplier", "supplier_name", "credit_to", "payment_reference, bill_no"),
     ):
-        rows = db.sql(
+        base_select = (
             f'SELECT name, {party_field}, {party_name_field}, posting_date, due_date, '
-            f'company, currency, grand_total, outstanding_amount, is_return, {ledger_field} '
+            f'company, currency, grand_total, outstanding_amount, is_return, {ledger_field}, {extra_cols} '
             f'FROM "{doctype}" WHERE docstatus = 1 AND company = ? AND currency = ? '
             f'AND ABS(COALESCE(outstanding_amount, 0)) > 0.009 '
-            f'ORDER BY posting_date DESC LIMIT 500',
-            [tx["company"], tx.get("currency")],
         )
+        rows = list(db.sql(
+            f'{base_select} ORDER BY posting_date DESC LIMIT 500',
+            [tx["company"], tx.get("currency")],
+        ))
+        if tx_structured_refs:
+            seen_names = {r["name"] for r in rows}
+            placeholders = ", ".join(["?"] * len(tx_structured_refs))
+            extra_rows = db.sql(
+                f"{base_select} AND REPLACE(REPLACE(LOWER(COALESCE(payment_reference, '')), ' ', ''), '-', '') "
+                f"IN ({placeholders}) LIMIT 20",
+                [tx["company"], tx.get("currency"), *tx_structured_refs],
+            )
+            for row in extra_rows:
+                if row["name"] not in seen_names:
+                    rows.append(row)
+                    seen_names.add(row["name"])
+
         for raw in rows:
             invoice = dict(raw)
             profile = _invoice_profile(tx, doctype, invoice)
@@ -221,10 +302,45 @@ def _invoice_candidates(tx: dict, limit: int) -> list[dict]:
                 score += 10
                 reasons.append("possible_multi_invoice_payment")
 
+            matched_payment_ref = None
+            structured_matched = False
+            unstructured_matched = False
+            for ref in _invoice_payment_references(doctype, invoice):
+                compact = _compact_ref(ref)
+                if not compact:
+                    continue
+                if any(_refs_equal(compact, tx_ref) for tx_ref in tx_structured_refs):
+                    structured_matched = True
+                    matched_payment_ref = ref
+                    break
+                if len(compact) >= 6 and compact in compact_haystack:
+                    unstructured_matched = True
+                    matched_payment_ref = ref
+            if structured_matched:
+                score += 120
+                reasons.append("payment_reference")
+                if tx_ref_type == "QRR":
+                    reasons.append("qr_reference")
+            elif unstructured_matched:
+                score += 90
+                reasons.append("payment_reference")
+
             invoice_token = _normalise(invoice["name"])
-            if invoice_token and invoice_token in haystack:
+            invoice_compact = _compact_ref(invoice["name"])
+            if (invoice_token and invoice_token in haystack) or (
+                len(invoice_compact) >= 4 and invoice_compact in compact_haystack
+            ):
                 score += 55
                 reasons.append("document_reference")
+            elif doctype == "Purchase Invoice":
+                bill_no = invoice.get("bill_no") or ""
+                bill_token = _normalise(bill_no)
+                bill_compact = _compact_ref(bill_no)
+                if (bill_token and bill_token in haystack) or (
+                    len(bill_compact) >= 4 and bill_compact in compact_haystack
+                ):
+                    score += 55
+                    reasons.append("supplier_bill_reference")
 
             party_name = invoice.get(party_name_field) or ""
             tx_party = tx.get("counterparty_name") or ""
@@ -246,7 +362,7 @@ def _invoice_candidates(tx: dict, limit: int) -> list[dict]:
             elif days <= 90:
                 score += 5
 
-            candidates.append({
+            candidate = {
                 "kind": "invoice",
                 "reference_doctype": doctype,
                 "reference_name": invoice["name"],
@@ -263,7 +379,13 @@ def _invoice_candidates(tx: dict, limit: int) -> list[dict]:
                 "suggested_allocation": min(outstanding, total),
                 "score": score,
                 "reasons": reasons,
-            })
+            }
+            display_ref = matched_payment_ref or invoice.get("payment_reference")
+            if display_ref:
+                candidate["payment_reference"] = display_ref
+            if doctype == "Purchase Invoice" and invoice.get("bill_no"):
+                candidate["bill_no"] = invoice["bill_no"]
+            candidates.append(candidate)
     candidates.sort(key=lambda item: (-item["score"], item["posting_date"] or "", item["reference_name"]))
     return candidates[:limit]
 

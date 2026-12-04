@@ -876,7 +876,8 @@ class Database:
                 modified TEXT,
                 ignore_pricing_rule INTEGER DEFAULT 0,
                 external_source TEXT,
-                external_reference TEXT
+                external_reference TEXT,
+                payment_reference TEXT
             )""",
 
             """CREATE TABLE IF NOT EXISTS "Sales Invoice Item" (
@@ -951,7 +952,8 @@ class Database:
                 modified TEXT,
                 ignore_pricing_rule INTEGER DEFAULT 0,
                 external_source TEXT,
-                external_reference TEXT
+                external_reference TEXT,
+                payment_reference TEXT
             )""",
 
             """CREATE TABLE IF NOT EXISTS "Purchase Invoice Item" (
@@ -3956,6 +3958,22 @@ def _m075_purchase_invoice_bill_no(db: "Database") -> None:
     db.conn.commit()
 
 
+def _m076_invoice_payment_reference(db: "Database") -> None:
+    """Structured payment reference (e.g. Swiss QR / QRR or ISO 11649 SCOR)
+    printed on Sales Invoice / Purchase Invoice for bank-reconciliation matching."""
+    db.ensure_column("Sales Invoice", "payment_reference", "TEXT")
+    db.ensure_column("Purchase Invoice", "payment_reference", "TEXT")
+    db.conn.execute(db._ddl(
+        'CREATE INDEX IF NOT EXISTS "ix_sales_invoice_payment_reference" '
+        'ON "Sales Invoice" (company, payment_reference)'
+    ))
+    db.conn.execute(db._ddl(
+        'CREATE INDEX IF NOT EXISTS "ix_purchase_invoice_payment_reference" '
+        'ON "Purchase Invoice" (company, payment_reference)'
+    ))
+    db.conn.commit()
+
+
 Database.MIGRATIONS = [
     (1, "chat_message_session_id", _m001_chat_message_session_id),
     (2, "chat_session_user_id", _m002_chat_session_user_id),
@@ -4032,6 +4050,7 @@ Database.MIGRATIONS = [
     (73, "customer_terms", _m073_customer_terms),
     (74, "customer_notes", _m074_customer_notes),
     (75, "purchase_invoice_bill_no", _m075_purchase_invoice_bill_no),
+    (76, "invoice_payment_reference", _m076_invoice_payment_reference),
 ]
 
 

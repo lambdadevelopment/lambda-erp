@@ -337,6 +337,12 @@ def _before_submit(doc):
                            f"doesn't print it: {exc}", code=exc.code) from exc
         logger.warning("[pdf_archive] %s %s not archived: %s", doctype, doc.name, exc)
         return
+    if (
+        rendered.payment_reference
+        and doctype in ("Sales Invoice", "Purchase Invoice")
+        and not doc.get("payment_reference")
+    ):
+        doc._data["payment_reference"] = rendered.payment_reference
     _store_archive(doctype, doc.name, layout, rendered.data)
 
 

@@ -484,8 +484,164 @@ def check_reconciliation():
                 pass
 
 
+def check_payment_reference_matching():
+    """Verify QR/structured payment reference, provider seam, and supplier bill_no
+    disambiguate otherwise-identical same-amount invoices."""
+    path = _database_path()
+    backend = "postgres" if path.startswith("postgres") else "sqlite (temp file)"
+    from lambda_erp.database import setup
+    db = setup(path)
+    _seed(db)
+
+    from lambda_erp.accounting.bank_reconciliation import (
+        clear_invoice_reference_providers,
+        register_invoice_reference_provider,
+        suggest_matches,
+    )
+    from lambda_erp.accounting.bank_statement_import import import_documents, preview_documents
+    from lambda_erp.accounting.camt import parse_camt_upload
+    from lambda_erp.accounting.purchase_invoice import PurchaseInvoice
+    from lambda_erp.accounting.sales_invoice import SalesInvoice
+    from lambda_erp.utils import _dict
+
+    # 1. Exact synthetic CAMT QRR repro: two identical CHF 250 invoices for the
+    #    same customer on the same date; the second carries the formatted QRR
+    #    printed on the bill (matching CAMT Ref 210000000003139471430009017).
+    inv_decoy = SalesInvoice({
+        "customer": "CUST-001", "company": "Synthetic Co", "currency": "CHF",
+        "posting_date": "2025-02-01", "debit_to": "Receivable - SYNT",
+        "payment_reference": "21 00000 00003 13947 14300 09025",
+        "items": [{"item_code": "ITEM-001", "qty": 1, "rate": 250,
+                   "income_account": "Income - SYNT"}],
+    }).submit()
+    inv_qr = SalesInvoice({
+        "customer": "CUST-001", "company": "Synthetic Co", "currency": "CHF",
+        "posting_date": "2025-02-01", "debit_to": "Receivable - SYNT",
+        "payment_reference": "21 00000 00003 13947 14300 09017",
+        "items": [{"item_code": "ITEM-001", "qty": 1, "rate": 250,
+                   "income_account": "Income - SYNT"}],
+    }).submit()
+
+    docs = parse_camt_upload(FIXTURE.read_bytes(), FIXTURE.name)
+    preview = preview_documents(docs)["statements"][0]
+    import_documents(docs, {preview["statement_key"]: preview["matched_bank_account"]["name"]})
+    deposit = db.sql(
+        'SELECT name FROM "Bank Transaction" WHERE deposit > 0 AND status != ?',
+        ["Informational"],
+    )[0]["name"]
+
+    result = suggest_matches(deposit)
+    assert result["transaction"]["structured_reference_type"] == "QRR", result["transaction"]
+    ranked = result["invoices"]
+    assert len(ranked) >= 2, ranked
+    assert ranked[0]["reference_name"] == inv_qr.name, ranked
+    assert ranked[1]["reference_name"] == inv_decoy.name, ranked
+    assert ranked[0]["score"] - ranked[1]["score"] == 120, ranked
+    assert "payment_reference" in ranked[0]["reasons"], ranked[0]
+    assert "qr_reference" in ranked[0]["reasons"], ranked[0]
+    assert "payment_reference" not in ranked[1]["reasons"], ranked[1]
+    assert ranked[0]["payment_reference"] == "21 00000 00003 13947 14300 09017"
+
+    # 2. Plugin reference provider seam: an invoice without a stored
+    #    payment_reference still matches when a deployment plugin provides it.
+    inv_hist_a = SalesInvoice({
+        "customer": "CUST-001", "company": "Synthetic Co", "currency": "CHF",
+        "posting_date": "2025-02-02", "debit_to": "Receivable - SYNT",
+        "items": [{"item_code": "ITEM-001", "qty": 1, "rate": 300,
+                   "income_account": "Income - SYNT"}],
+    }).submit()
+    inv_hist_b = SalesInvoice({
+        "customer": "CUST-001", "company": "Synthetic Co", "currency": "CHF",
+        "posting_date": "2025-02-02", "debit_to": "Receivable - SYNT",
+        "items": [{"item_code": "ITEM-001", "qty": 1, "rate": 300,
+                   "income_account": "Income - SYNT"}],
+    }).submit()
+    ba_id = preview["matched_bank_account"]["name"]
+    imp_id = db.sql('SELECT name FROM "Bank Statement Import" LIMIT 1')[0]["name"]
+    db.insert("Bank Transaction", _dict(
+        name="BT-QR-PROVIDER", bank_account="Bank - SYNT", bank_account_id=ba_id,
+        bank_statement_import=imp_id, posting_date="2025-02-04", value_date="2025-02-04",
+        deposit=300, withdrawal=0, currency="CHF", counterparty_name="Example Customer",
+        structured_reference_type="QRR", structured_reference="000000000000000000000888817",
+        reference_number="000000000000000000000888817", status="Unreconciled",
+    ))
+    db.commit()
+    try:
+        register_invoice_reference_provider(
+            lambda dt, inv: "888817" if dt == "Sales Invoice" and inv["name"] == inv_hist_b.name else None
+        )
+        prov_ranked = [
+            c for c in suggest_matches("BT-QR-PROVIDER")["invoices"]
+            if c["reference_name"] in {inv_hist_a.name, inv_hist_b.name}
+        ]
+        assert prov_ranked[0]["reference_name"] == inv_hist_b.name, prov_ranked
+        assert prov_ranked[0]["score"] - prov_ranked[1]["score"] == 120, prov_ranked
+        assert "qr_reference" in prov_ranked[0]["reasons"], prov_ranked[0]
+    finally:
+        clear_invoice_reference_providers()
+
+    # 3. Purchase Invoice supplier bill_no matching disambiguates outgoing payments.
+    pinv_other = PurchaseInvoice({
+        "supplier": "SUPP-001", "company": "Synthetic Co", "currency": "CHF",
+        "posting_date": "2025-03-01", "credit_to": "Payable - SYNT",
+        "bill_no": "SUPP-INV-2025-01",
+        "items": [{"item_code": "ITEM-001", "qty": 1, "rate": 180,
+                   "expense_account": "Expense - SYNT"}],
+    }).submit()
+    pinv_target = PurchaseInvoice({
+        "supplier": "SUPP-001", "company": "Synthetic Co", "currency": "CHF",
+        "posting_date": "2025-03-01", "credit_to": "Payable - SYNT",
+        "bill_no": "SUPP-INV-2025-99",
+        "items": [{"item_code": "ITEM-001", "qty": 1, "rate": 180,
+                   "expense_account": "Expense - SYNT"}],
+    }).submit()
+    db.insert("Bank Transaction", _dict(
+        name="BT-BILL-NO", bank_account="Bank - SYNT", bank_account_id=ba_id,
+        bank_statement_import=imp_id, posting_date="2025-03-05", value_date="2025-03-05",
+        deposit=0, withdrawal=180, currency="CHF", counterparty_name="Example Supplier A",
+        remittance_information="Payment for SUPP-INV-2025-99", status="Unreconciled",
+    ))
+    db.commit()
+    bill_ranked = [
+        c for c in suggest_matches("BT-BILL-NO")["invoices"]
+        if c["reference_name"] in {pinv_other.name, pinv_target.name}
+    ]
+    assert bill_ranked[0]["reference_name"] == pinv_target.name, bill_ranked
+    assert bill_ranked[0]["score"] - bill_ranked[1]["score"] == 55, bill_ranked
+    assert "supplier_bill_reference" in bill_ranked[0]["reasons"], bill_ranked[0]
+    assert bill_ranked[0]["bill_no"] == "SUPP-INV-2025-99"
+
+    # 4. Compact invoice name matching (e.g. SCOR RF reference without hyphen).
+    db.insert("Bank Transaction", _dict(
+        name="BT-SCOR-COMPACT", bank_account="Bank - SYNT", bank_account_id=ba_id,
+        bank_statement_import=imp_id, posting_date="2025-02-05", value_date="2025-02-05",
+        deposit=250, withdrawal=0, currency="CHF", counterparty_name="Example Customer",
+        structured_reference_type="SCOR",
+        structured_reference=f"RF48{inv_decoy.name.replace('-', '')}",
+        status="Unreconciled",
+    ))
+    db.commit()
+    scor_ranked = [
+        c for c in suggest_matches("BT-SCOR-COMPACT")["invoices"]
+        if c["reference_name"] in {inv_decoy.name, inv_qr.name}
+    ]
+    assert scor_ranked[0]["reference_name"] == inv_decoy.name, scor_ranked
+    assert "document_reference" in scor_ranked[0]["reasons"], scor_ranked[0]
+
+    print(f"  [bank reconciliation] QR/SCOR/bill_no reference matching OK on {backend}")
+
+    db.close()
+    if not os.environ.get("LAMBDA_ERP_TEST_DB"):
+        for suffix in ("", "-wal", "-shm"):
+            try:
+                os.unlink(path + suffix)
+            except OSError:
+                pass
+
+
 def main():
     print("Bank reconciliation checks")
+    check_payment_reference_matching()
     check_reconciliation()
     print("All bank reconciliation checks passed.")
 

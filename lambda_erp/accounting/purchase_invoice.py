@@ -103,13 +103,11 @@ class PurchaseInvoice(Document):
             self._data["due_date"] = add_days(self.bill_date or self.posting_date, 30)
 
     def _normalize_bill_fields(self):
-        """Trim surrounding whitespace on supplier bill_no / bill_date; empty becomes None."""
-        if "bill_no" in self._data and self._data["bill_no"] is not None:
-            trimmed = str(self._data["bill_no"]).strip()
-            self._data["bill_no"] = trimmed or None
-        if "bill_date" in self._data and self._data["bill_date"] is not None:
-            trimmed = str(self._data["bill_date"]).strip()
-            self._data["bill_date"] = trimmed or None
+        """Trim surrounding whitespace on supplier bill_no / bill_date / payment_reference; empty becomes None."""
+        for field in ("bill_no", "bill_date", "payment_reference"):
+            if field in self._data and self._data[field] is not None:
+                trimmed = str(self._data[field]).strip()
+                self._data[field] = trimmed or None
 
     def _validate_duplicate_bill_no(self):
         """Reject duplicate supplier invoice numbers per (company, supplier)
