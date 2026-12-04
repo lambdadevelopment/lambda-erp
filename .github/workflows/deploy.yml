@@ -83,6 +83,24 @@ jobs:
             --tag '${{ steps.tags.outputs.latest_tag }}' \
             .
 
+      - name: Smoke-test built image
+        # Boot the exact container image we just built and send real ASGI
+        # requests before pushing to ACR or rolling out to Container Apps.
+        run: |
+          docker run --rm \
+            -e LAMBDA_ERP_DB=/tmp/smoke.db \
+            -e LAMBDA_ERP_AUTO_DEMO=0 \
+            '${{ steps.tags.outputs.sha_tag }}' \
+            python -c '
+          from fastapi.testclient import TestClient
+          from api.main import app
+          with TestClient(app) as client:
+              for path in ("/api/health", "/api/auth/setup-status"):
+                  r = client.get(path)
+                  assert r.status_code == 200, (path, r.status_code, r.text)
+          print("Container smoke test OK")
+          '
+
       - name: Push image
         run: |
           docker push '${{ steps.tags.outputs.sha_tag }}'

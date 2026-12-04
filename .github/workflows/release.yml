@@ -111,6 +111,33 @@ jobs:
         run: |
           python -m pip install --upgrade build
           python -m build          # hatchling -> dist/*.whl + dist/*.tar.gz
+      - name: Smoke-test built wheel in fresh venv
+        # Verify the exact artifact we are about to publish installs cleanly
+        # against live PyPI dependencies and handles real ASGI requests — guards
+        # against both packaging errors and upstream dependency breaks landing
+        # after the commit's Tests run finished.
+        run: |
+          python -m venv /tmp/smoke-venv
+          /tmp/smoke-venv/bin/pip install --no-cache-dir dist/*.whl
+          (
+            cd /tmp
+            /tmp/smoke-venv/bin/python - <<'PY'
+          import os, tempfile
+          import api, lambda_erp
+          from fastapi.testclient import TestClient
+
+          assert "site-packages" in api.__file__, api.__file__
+          assert "site-packages" in lambda_erp.__file__, lambda_erp.__file__
+          os.environ["LAMBDA_ERP_DB"] = os.path.join(tempfile.mkdtemp(), "smoke.db")
+          os.environ["LAMBDA_ERP_AUTO_DEMO"] = "0"
+          from api.main import app
+          with TestClient(app) as client:
+              for path in ("/api/health", "/api/auth/setup-status"):
+                  r = client.get(path)
+                  assert r.status_code == 200, (path, r.status_code, r.text)
+          print("Wheel smoke test OK")
+          PY
+          )
       - name: Authenticate to ghcr.io
         # pypa/gh-action-pypi-publish is a Docker-container action whose image
         # lives on ghcr.io. Anonymous pulls are rate-limited and intermittently

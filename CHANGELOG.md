@@ -13,6 +13,15 @@ semver-governed public surface — a breaking change to a seam is a major bump.
 
 ## [Unreleased]
 
+## [1.4.44] - 2026-12-04
+
+- **Bank reconciliation QR/structured reference and `bill_no` matching.**
+  - Added persisted `payment_reference` on `Sales Invoice` and `Purchase Invoice` (migration #76), automatically populated on submit when a PDF context provider emits `payment_reference` or `qr_reference`, plus `register_invoice_reference_provider()` for dynamic/historical plugin matching.
+  - Updated `_invoice_candidates()` to give exact structured payment reference matches (space/hyphen-insensitive, leading-zero-tolerant for ≥6-digit numeric QRR refs) `+120` with `"payment_reference"` / `"qr_reference"` reasons (and `+90` for unstructured matches), breaking ties between identical same-amount invoices; added an overflow SQL lookup past the 500-row cap, compact hyphenless invoice-name matching (e.g. SCOR), and `Purchase Invoice.bill_no` matching (`+55`, `"supplier_bill_reference"`).
+- **Dependency compatibility & release/deploy smoke gates.**
+  - Constrained `opentelemetry-api<1.46` in `pyproject.toml` to prevent `fastapi 0.165.1` ASGI crashes caused by `opentelemetry-api 1.46.0`'s `_logs.get_logger()` signature change.
+  - Added a fresh-venv wheel smoke test to `release.yml` before `publish-pypi` and a container smoke test to `deploy.yml` before pushing/deploying to Azure Container Apps.
+
 ## [1.4.43] - 2026-12-04
 
 - **Chat title truncation fix.** Moved `-ml-1.5` onto the wrapping `<h1 className="... flex min-w-0 flex-1">` in `ChatTitle` so `<button max-w-full>` no longer shrinks 6px below its own content and immediately ellipsizes short titles; widened the inline rename input cap from `max-w-md` to `max-w-xl`.
