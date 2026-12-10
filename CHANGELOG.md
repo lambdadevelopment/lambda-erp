@@ -13,6 +13,12 @@ semver-governed public surface — a breaking change to a seam is a major bump.
 
 ## [Unreleased]
 
+## [1.4.45] - 2026-12-10
+
+- **Chat transcript debug export (copy to clipboard & download `.md`).**
+  - Added `GET /api/chat/sessions/{session_id}/export?format=markdown|json&full=false|true` for all logged-in non-demo users (`public_manager` returns `403`, foreign/restricted sessions return `404`), exporting the full chronological conversation with metadata, attachment stubs, paired `tool_call`/`tool_result` JSON payloads (capped at 10,000 chars per result unless `full=true`), warnings, errors, and orphaned tool calls from interrupted turns.
+  - Added an anchored `<ChatExportMenu />` dropdown in the chat header next to `<ChatTitle />` with **Copy to clipboard** (with clipboard fallback + brief `Copied` feedback) and **Download (.md)**, plus EN/DE/FR translations.
+
 ## [1.4.44] - 2026-12-04
 
 - **Bank reconciliation QR/structured reference and `bill_no` matching.**
