@@ -25,7 +25,8 @@ from datetime import date
 import av
 import httpx
 from dotenv import load_dotenv
-from fastapi import APIRouter, Depends as _Depends, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends as _Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse, PlainTextResponse
 from openai import OpenAI
 
 from api.time_filters import TIME_FILTER_SCHEMA, time_filter_fields
@@ -727,6 +728,301 @@ def api_rename_session(session_id: str, data: dict, user: dict = _Depends(get_cu
         raise HTTPException(status_code=422, detail="A chat name is required.")
     update_session_title(session_id, title.strip())
     return {"ok": True}
+
+
+EXPORT_RESULT_MAX_CHARS = 10_000
+
+
+def _package_version() -> str:
+    try:
+        from importlib.metadata import version
+        return version("lambda-erp")
+    except Exception:
+        return "unknown"
+
+
+def _export_filename(title: str | None, session_id: str, ext: str) -> str:
+    import unicodedata
+    norm = unicodedata.normalize("NFKD", str(title or ""))
+    ascii_title = "".join(ch for ch in norm if not unicodedata.combining(ch)).encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_title.lower()).strip("-")[:48]
+    prefix = slug or "chat"
+    safe_id = re.sub(r"[^a-zA-Z0-9_-]+", "", str(session_id)) or "session"
+    return f"{prefix}-{safe_id}.{ext}"
+
+
+def _parse_attachments_meta(metadata_json: str | None) -> list[dict]:
+    if not metadata_json:
+        return []
+    try:
+        meta = json.loads(metadata_json)
+    except (json.JSONDecodeError, TypeError):
+        return []
+    if not isinstance(meta, dict) or not isinstance(meta.get("attachments"), list):
+        return []
+    out = []
+    for item in meta["attachments"]:
+        if isinstance(item, dict) and item.get("id"):
+            out.append({
+                "id": item.get("id"),
+                "filename": item.get("filename"),
+                "mime_type": item.get("mime_type"),
+            })
+    return out
+
+
+def build_session_export(session_id: str, user: dict | None = None, *, full: bool = False) -> dict:
+    """Build a chronological debug export of a chat session including full tool calls and results."""
+    session = get_session(session_id)
+    if not session:
+        raise ValueError(f"Session {session_id!r} not found")
+
+    db = get_db()
+    rows = db.sql(
+        'SELECT id, role, message_type, content, metadata_json, created_at '
+        'FROM "Chat Message" '
+        'WHERE session_id = ? '
+        'AND (role IN (\'user\', \'assistant\') OR message_type IN (\'tool_call\', \'tool_result\')) '
+        'ORDER BY id ASC',
+        [session_id],
+    )
+
+    try:
+        provider_name = llm_settings().provider
+    except Exception:
+        provider_name = "unknown"
+
+    entries: list[dict] = []
+    for row in rows:
+        role = row["role"]
+        mtype = row.get("message_type") or ""
+        created_at = row.get("created_at")
+        if role in ("user", "assistant"):
+            entry: dict = {
+                "id": row["id"],
+                "kind": role,
+                "created_at": created_at,
+                "content": row.get("content") or "",
+            }
+            if role == "user":
+                atts = _parse_attachments_meta(row.get("metadata_json"))
+                if atts:
+                    entry["attachments"] = atts
+            entries.append(entry)
+            continue
+
+        raw_content = row.get("content") or ""
+        try:
+            payload = json.loads(raw_content) if raw_content else {}
+        except (json.JSONDecodeError, TypeError):
+            payload = {"raw": raw_content}
+        if not isinstance(payload, dict):
+            payload = {"raw": payload}
+
+        if mtype == "tool_call":
+            entry = {
+                "id": row["id"],
+                "kind": "tool_call",
+                "created_at": created_at,
+                "tool": payload.get("tool") or "",
+                "args": payload.get("args") if isinstance(payload.get("args"), dict) else {},
+            }
+            if payload.get("intent"):
+                entry["intent"] = payload["intent"]
+            entries.append(entry)
+        elif mtype == "tool_result":
+            entry = {
+                "id": row["id"],
+                "kind": "tool_result",
+                "created_at": created_at,
+                "tool": payload.get("tool") or "",
+                "success": bool(payload.get("success")),
+            }
+            if payload.get("error"):
+                entry["error"] = payload["error"]
+            if payload.get("warnings"):
+                entry["warnings"] = payload["warnings"]
+            if payload.get("document"):
+                entry["document"] = payload["document"]
+            raw_result = payload.get("result")
+            if raw_result is None and payload.get("summary") is not None:
+                raw_result = payload.get("summary")
+            if raw_result is not None:
+                serialized = raw_result if isinstance(raw_result, str) else json.dumps(raw_result, ensure_ascii=False, default=str)
+                if not full and len(serialized) > EXPORT_RESULT_MAX_CHARS:
+                    entry["result"] = serialized[:EXPORT_RESULT_MAX_CHARS]
+                    entry["result_truncated"] = True
+                    entry["result_total_chars"] = len(serialized)
+                else:
+                    entry["result"] = raw_result
+            entries.append(entry)
+
+    return {
+        "export_version": 1,
+        "exported_at": now(),
+        "erp_version": _package_version(),
+        "provider": provider_name,
+        "model": _chat_model(),
+        "user_role": (user or {}).get("role"),
+        "session": {
+            "id": session["id"],
+            "title": session.get("title") or "New Chat",
+            "created_at": session.get("created_at"),
+            "updated_at": session.get("updated_at"),
+        },
+        "entries": entries,
+    }
+
+
+def _format_json_block(value, *, max_chars: int | None = None, truncated_total: int | None = None) -> str:
+    if isinstance(value, str):
+        text = value
+    else:
+        text = json.dumps(value, indent=2, ensure_ascii=False, default=str)
+    note = ""
+    if truncated_total is not None:
+        note = f"\n… [truncated: showing first {len(text):,} of {truncated_total:,} chars]"
+    elif max_chars is not None and len(text) > max_chars:
+        total = len(text)
+        text = text[:max_chars]
+        note = f"\n… [truncated: showing first {max_chars:,} of {total:,} chars]"
+    fence = "````" if "```" in text else "```"
+    lang = "text" if isinstance(value, str) else "json"
+    return f"{fence}{lang}\n{text}{note}\n{fence}"
+
+
+def format_session_export_markdown(export_data: dict) -> str:
+    """Render ``build_session_export()`` output as readable Markdown with JSON blocks."""
+    session = export_data.get("session") or {}
+    lines: list[str] = [
+        f"# Chat: {session.get('title') or 'New Chat'}",
+        "",
+        f"- **Session ID:** `{session.get('id') or ''}`",
+        f"- **Lambda ERP:** `{export_data.get('erp_version') or 'unknown'}`",
+        f"- **LLM:** `{export_data.get('provider') or 'unknown'}` / `{export_data.get('model') or 'unknown'}`",
+        f"- **Role:** `{export_data.get('user_role') or 'unknown'}`",
+        f"- **Exported at:** `{export_data.get('exported_at') or ''}`",
+        "",
+        "---",
+        "",
+    ]
+
+    # Pair each tool_result with the earliest open tool_call of the same tool in
+    # the current run of tool entries so parallel tool calls stay readable.
+    entries = export_data.get("entries") or []
+    paired_blocks: list[dict] = []
+    open_calls: list[tuple[str, int]] = []  # (tool_name, index in paired_blocks)
+
+    for entry in entries:
+        kind = entry.get("kind")
+        if kind in ("user", "assistant"):
+            open_calls.clear()
+            paired_blocks.append(entry)
+            continue
+        if kind == "tool_call":
+            block = {"kind": "tool_step", "call": entry, "result": None}
+            paired_blocks.append(block)
+            open_calls.append((entry.get("tool") or "", len(paired_blocks) - 1))
+            continue
+        if kind == "tool_result":
+            tool_name = entry.get("tool") or ""
+            match = next((i for i, (name, _idx) in enumerate(open_calls) if name == tool_name), None)
+            if match is not None:
+                _name, idx = open_calls.pop(match)
+                paired_blocks[idx]["result"] = entry
+            elif paired_blocks and paired_blocks[-1].get("kind") == "tool_step" and (paired_blocks[-1].get("call") or {}).get("tool") == tool_name:
+                # Secondary result on same step (e.g. post-export check).
+                paired_blocks[-1]["result"] = entry
+            else:
+                paired_blocks.append({"kind": "tool_step", "call": None, "result": entry})
+
+    for block in paired_blocks:
+        kind = block.get("kind")
+        if kind == "user":
+            ts = block.get("created_at") or ""
+            lines.append(f"## [{ts}] User" if ts else "## User")
+            content = (block.get("content") or "").strip()
+            if content:
+                lines.append(content)
+            atts = block.get("attachments") or []
+            if atts:
+                att_list = ", ".join(
+                    f"`{a.get('filename') or 'file'}` ({a.get('mime_type') or 'file'}, id=`{a.get('id')}`)"
+                    for a in atts
+                )
+                lines.append(f"*Attachments:* {att_list}")
+            lines.append("")
+        elif kind == "assistant":
+            ts = block.get("created_at") or ""
+            lines.append(f"## [{ts}] Assistant" if ts else "## Assistant")
+            lines.append((block.get("content") or "").strip())
+            lines.append("")
+        elif kind == "tool_step":
+            call = block.get("call") or {}
+            res = block.get("result")
+            tool_name = call.get("tool") or (res or {}).get("tool") or "unknown_tool"
+            if res is None:
+                status = "no result recorded"
+            elif res.get("success"):
+                status = "ok"
+            else:
+                status = "error"
+            intent = call.get("intent")
+            heading = f"### Tool: `{tool_name}` ({status})"
+            if intent:
+                heading += f" — {intent}"
+            lines.append(heading)
+            args = call.get("args")
+            if isinstance(args, dict) and args:
+                lines.append("Args:")
+                lines.append(_format_json_block(args))
+            if res is not None:
+                if res.get("error"):
+                    lines.append(f"Error: `{res['error']}`")
+                if res.get("warnings"):
+                    lines.append("Warnings:")
+                    lines.append(_format_json_block(res["warnings"]))
+                if "result" in res:
+                    lines.append("Result:")
+                    lines.append(_format_json_block(
+                        res["result"],
+                        truncated_total=res.get("result_total_chars") if res.get("result_truncated") else None,
+                    ))
+            lines.append("")
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
+@router.get("/sessions/{session_id}/export")
+def api_export_session(
+    session_id: str,
+    format: str = Query("markdown"),
+    full: bool = Query(False),
+    user: dict = _Depends(get_current_user),
+):
+    if is_demo_role(user.get("role")):
+        raise HTTPException(status_code=403, detail="Chat export is not available in demo mode.")
+    fmt = (format or "markdown").strip().lower()
+    if fmt not in ("markdown", "json"):
+        raise HTTPException(status_code=422, detail="format must be 'markdown' or 'json'.")
+    session = get_session(session_id)
+    if not can_access_session(session, user):
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    payload = build_session_export(session_id, user=user, full=full)
+    if fmt == "json":
+        filename = _export_filename(session.get("title"), session_id, "json")
+        return JSONResponse(
+            content=payload,
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+    filename = _export_filename(session.get("title"), session_id, "md")
+    markdown = format_session_export_markdown(payload)
+    return PlainTextResponse(
+        content=markdown,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -5,6 +5,7 @@ import type { TFunction } from "i18next";
 import { ArrowLeft } from "lucide-react";
 import { readBackState, stepBack } from "@/lib/back-to";
 import { ChatProvider, useChat } from "@/components/chat/chat-provider";
+import { ChatExportMenu } from "@/components/chat/chat-export-menu";
 import { ChatTitle } from "@/components/chat/chat-title";
 import { DialogProvider } from "@/components/ui/dialog";
 import { Sidebar, FLASH_STYLES } from "@/components/layout/sidebar";
@@ -220,7 +221,14 @@ function AppShellContent() {
                 <ArrowLeft className="h-5 w-5" />
               </button>
             )}
-            {activeChat ? <ChatTitle key={activeChat.id} session={activeChat} /> : (
+            {activeChat ? (
+              <>
+                <ChatTitle key={activeChat.id} session={activeChat} />
+                {user && user.role !== "public_manager" && (
+                  <ChatExportMenu key={`export-${activeChat.id}`} session={activeChat} />
+                )}
+              </>
+            ) : (
               <h1 className="truncate text-base font-semibold text-gray-500 md:text-lg">{pageTitle}</h1>
             )}
           </div>

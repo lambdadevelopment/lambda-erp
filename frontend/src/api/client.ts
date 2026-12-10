@@ -390,6 +390,27 @@ export const api = {
       `/chat/sessions/${encodeURIComponent(id)}`,
     ),
 
+  exportChatSession: async (id: string, format: "markdown" | "json" = "markdown"): Promise<{ text: string; filename: string }> => {
+    const res = await fetch(
+      `${BASE}/chat/sessions/${encodeURIComponent(id)}/export?format=${encodeURIComponent(format)}`,
+      { credentials: "include" },
+    );
+    if (!res.ok) {
+      if (res.status === 401) {
+        window.location.href = "/login";
+        throw new ApiError(401, "Session expired");
+      }
+      const body = await res.json().catch(() => ({ detail: res.statusText }));
+      throw new ApiError(res.status, formatErrorDetail(body.detail || body.error_description));
+    }
+    const disposition = res.headers.get("Content-Disposition") || "";
+    const match = disposition.match(/filename="([^"]+)"/i);
+    const ext = format === "json" ? "json" : "md";
+    const filename = match?.[1] || `chat-${id}.${ext}`;
+    const text = await res.text();
+    return { text, filename };
+  },
+
   // Documents
   documentFields: (doctype: string) =>
     request<{ pdf: { supported: boolean; reason?: string; kind?: string; required_fields?: string[] } }>(`/documents/${encodeURIComponent(doctype)}/fields`),

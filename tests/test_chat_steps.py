@@ -276,6 +276,82 @@ class ChatStepTests(unittest.TestCase):
         self.assertNotIn('two paths', p1)
         self.assertIn('Answering data questions — three paths', p1)
 
+    def test_session_export_markdown_json_and_access_control(self):
+        from fastapi import HTTPException
+        from api import chat
+        sid = 'export-1'
+        self._session(sid)
+        chat.update_session_title(sid, 'Rechnung für Müller AG')
+        # Set session owner so we can test same-user vs foreign-user access.
+        self.db.sql('UPDATE "Chat Session" SET user_id = ? WHERE id = ?', ['u-viewer', sid])
+        self.db.commit()
+
+        chat.save_chat_message(
+            sid, 'user', 'Book this bill please',
+            metadata={'attachments': [{'id': 'att-1', 'filename': 'bill.pdf', 'mime_type': 'application/pdf'}]},
+        )
+        # Full tool result > 500 chars (UI bubble limit) must appear intact in export.
+        long_note = 'DETAIL-' + ('x' * 900)
+        self._add(sid, 'tool', {
+            'tool': 'create_document',
+            'intent': 'Entwurf anlegen',
+            'args': {'doctype': 'purchase-invoice', 'data': {'bill_no': 'INV-99'}},
+        }, 'tool_call')
+        self._add(sid, 'tool', {
+            'type': 'tool_result', 'tool': 'create_document', 'success': True,
+            'summary': 'short summary',
+            'warnings': ['missing_tax_account'],
+            'result': {'name': 'PINV-0001', 'note': long_note},
+        }, 'tool_result')
+        self._add(sid, 'assistant', 'Created PINV-0001.')
+        # Orphaned tool call from a turn that crashed before saving a result or answer.
+        chat.save_chat_message(sid, 'user', 'Now submit it')
+        self._add(sid, 'tool', {
+            'tool': 'submit_document', 'args': {'doctype': 'purchase-invoice', 'name': 'PINV-0001'},
+        }, 'tool_call')
+
+        viewer = {'name': 'u-viewer', 'role': 'viewer'}
+        resp_md = chat.api_export_session(sid, format='markdown', full=False, user=viewer)
+        self.assertEqual(resp_md.status_code, 200)
+        self.assertIn('filename="rechnung-fur-muller-ag-export-1.md"', resp_md.headers['content-disposition'])
+        md = resp_md.body.decode('utf-8')
+        self.assertIn('# Chat: Rechnung für Müller AG', md)
+        self.assertIn('`export-1`', md)
+        self.assertIn('`bill.pdf` (application/pdf, id=`att-1`)', md)
+        self.assertIn('### Tool: `create_document` (ok) — Entwurf anlegen', md)
+        self.assertIn('"bill_no": "INV-99"', md)
+        self.assertIn(long_note, md)
+        self.assertIn('missing_tax_account', md)
+        self.assertIn('Created PINV-0001.', md)
+        self.assertIn('### Tool: `submit_document` (no result recorded)', md)
+
+        # Large tool result is capped by default and kept intact with full=True.
+        huge_payload = 'H' * (chat.EXPORT_RESULT_MAX_CHARS + 500)
+        self._add(sid, 'tool', {
+            'type': 'tool_result', 'tool': 'get_pdf_template', 'success': True,
+            'result': {'html': huge_payload},
+        }, 'tool_result')
+        resp_capped = chat.api_export_session(sid, format='json', full=False, user=viewer)
+        data_capped = json.loads(resp_capped.body.decode('utf-8'))
+        last_entry = data_capped['entries'][-1]
+        self.assertTrue(last_entry['result_truncated'])
+        self.assertGreater(last_entry['result_total_chars'], chat.EXPORT_RESULT_MAX_CHARS)
+        resp_full = chat.api_export_session(sid, format='json', full=True, user=viewer)
+        data_full = json.loads(resp_full.body.decode('utf-8'))
+        self.assertFalse(data_full['entries'][-1].get('result_truncated', False))
+        self.assertEqual(data_full['entries'][-1]['result']['html'], huge_payload)
+
+        # Demo users are blocked (403); foreign users get 404; bad format gets 422.
+        with self.assertRaises(HTTPException) as ctx_demo:
+            chat.api_export_session(sid, format='markdown', full=False, user={'name': 'u-viewer', 'role': 'public_manager'})
+        self.assertEqual(ctx_demo.exception.status_code, 403)
+        with self.assertRaises(HTTPException) as ctx_other:
+            chat.api_export_session(sid, format='markdown', full=False, user={'name': 'other-user', 'role': 'manager'})
+        self.assertEqual(ctx_other.exception.status_code, 404)
+        with self.assertRaises(HTTPException) as ctx_fmt:
+            chat.api_export_session(sid, format='xml', full=False, user=viewer)
+        self.assertEqual(ctx_fmt.exception.status_code, 422)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
