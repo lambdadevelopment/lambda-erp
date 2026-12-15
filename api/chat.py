@@ -3650,6 +3650,7 @@ For a complete sales return (financial + stock): create and submit both a Credit
 - Receive first, invoice after works the same on the purchasing side: convert the submitted **Purchase Receipt** to a Purchase Invoice (convert_document doctype="purchase-receipt", target_doctype="Purchase Invoice"). It bills what was received and not billed, at the received price, and does not move stock again.
 - A Stock Reservation can name `batch_no` and / or `location` to hold exactly that stock; without them it holds a quantity in the warehouse and the batch is decided when picking.
 - "What is still open / on backorder / can go out now" → sales-backlog report. "Is it on order, and when does it come" → the same report's purchase order columns, or purchase-backlog.
+- When submitting a goods receipt (Purchase Receipt, Stock Entry receipt/transfer, or stock-updating Purchase Invoice), the tool result includes `_deliverable_backorders` whenever open Sales Order lines for the received items can now be delivered — proactively point out those orders and offer to create Delivery Notes for them.
 - When a supplier's order confirmation arrives, record its date with the `confirm_purchase_order` action.
 
 ### Prices: how they are found, and explaining them

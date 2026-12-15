@@ -1,5 +1,6 @@
 import { useState, useMemo, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { MessageSquare } from "lucide-react";
 import { usePageTitle } from "@/lib/use-page-title";
 import { useTranslation } from "react-i18next";
 import { useSalesBacklog, usePurchaseBacklog } from "@/hooks/use-report";
@@ -7,6 +8,10 @@ import { useUrlState, useUrlPatch } from "@/hooks/use-url-state";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { LinkField } from "@/components/document/link-field";
+import {
+  buildDeliverChatPrompt,
+  groupDeliverableBackorders,
+} from "@/lib/deliverable-backorders";
 import { formatNumber } from "@/lib/utils";
 
 interface Column {
@@ -55,6 +60,7 @@ const docLink = (slug: string, key: string) => (row: any) =>
  *  what is on its way. Reading it books nothing. */
 export function SalesBacklogPage() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   usePageTitle(t("titles.sales-backlog", { defaultValue: "Sales Backlog" }));
   const [urlCustomer] = useUrlState<string>("customer", "");
   const [urlItem] = useUrlState<string>("item_code", "");
@@ -91,6 +97,29 @@ export function SalesBacklogPage() {
       render: (row) => <span className={row.deliverable_qty > 0 ? "font-medium text-green-700" : ""}>{formatNumber(row.deliverable_qty)}</span> },
     { key: "on_purchase_order_qty", label: "On Purchase Order", numeric: true },
     { key: "next_expected_date", label: "Expected" },
+    {
+      key: "actions",
+      label: "Action",
+      render: (row) => {
+        if (!(row.deliverable_qty > 0)) return null;
+        const grouped = groupDeliverableBackorders([row])[0];
+        if (!grouped) return null;
+        return (
+          <button
+            type="button"
+            onClick={() =>
+              navigate("/chat", {
+                state: { prefillMessage: buildDeliverChatPrompt(grouped) },
+              })
+            }
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100"
+          >
+            <MessageSquare size={12} />
+            {t("mentions.deliverInChat")}
+          </button>
+        );
+      },
+    },
   ];
 
   return (

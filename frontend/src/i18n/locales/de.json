@@ -1500,7 +1500,16 @@
     "markUnread": "Als ungelesen markieren",
     "markRead": "Als gelesen markieren",
     "previous": "Zurück",
-    "next": "Weiter"
+    "next": "Weiter",
+    "notificationsTitle": "Benachrichtigungen",
+    "readyToDeliver": "Lieferbereit",
+    "readyToDeliverTooltip": "{{count}} offene Kundenbestellung(en) lieferbereit",
+    "viewAll": "Alle anzeigen",
+    "deliverInChat": "Im Chat liefern",
+    "openOrder": "Bestellung öffnen",
+    "moreLines": "+{{count}} weitere Position(en)",
+    "receiptBackordersTitle": "{{count}} offene Kundenbestellung(en) können jetzt geliefert werden",
+    "receiptBackordersSubtitle": "Der gebuchte Wareneingang deckt wartende Rückstände."
   },
   "attachments": {
     "defaultHidden": "Standard: {{name}}",

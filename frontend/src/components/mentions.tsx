@@ -1,10 +1,18 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Bell, Check, RotateCcw, X } from "lucide-react";
-import { request } from "@/api/client";
+import { ArrowUpRight, Bell, Check, MessageSquare, PackageCheck, RotateCcw, X } from "lucide-react";
+import { api, request } from "@/api/client";
 import { useAuth } from "@/contexts/auth-context";
+import { restrictedPath } from "@/lib/access";
+import {
+  buildDeliverChatPrompt,
+  groupDeliverableBackorders,
+  shouldRingBell,
+  type DeliverableOrderGroup,
+} from "@/lib/deliverable-backorders";
+import { formatNumber } from "@/lib/utils";
 
 export interface MentionUser { name: string; full_name: string; email: string; mention_text?: string }
 const label = (user: MentionUser) => user.full_name || user.email;
@@ -121,12 +129,42 @@ export function MentionInbox({ identity, action = mentionAction, onOpenRecord }:
   const [open, setOpen] = useState(false);
   const [view, setView] = useState("open");
   const [offset, setOffset] = useState(0);
+  const [ringing, setRinging] = useState(false);
+  const prevCountRef = useRef<number | null>(null);
   const enabled = !!user && user.role !== "public_manager";
+  const canSeeBacklog =
+    enabled && !identity && !restrictedPath("/reports/sales-backlog", signedInUser?.restrictions);
   const inbox = useQuery({
     queryKey: ["mentions", user?.name, view, offset],
     queryFn: () => action<Inbox>("list_my_mentions", { view, offset, limit: 25 }),
     enabled, refetchInterval: 30000,
   });
+  const backlog = useQuery({
+    queryKey: ["report", "sales-backlog", { only_deliverable: "true" }],
+    queryFn: () => api.salesBacklog({ only_deliverable: "true" }),
+    enabled: canSeeBacklog,
+    refetchInterval: 30000,
+    retry: false,
+  });
+  const deliverableOrders = useMemo(
+    () => groupDeliverableBackorders(backlog.data?.rows),
+    [backlog.data?.rows],
+  );
+  const unreadMentions = inbox.data?.unread_count || 0;
+  const totalCount = unreadMentions + deliverableOrders.length;
+  const queriesReady = inbox.isFetched && (!canSeeBacklog || backlog.isFetched);
+
+  useEffect(() => {
+    if (!queriesReady) return;
+    const prev = prevCountRef.current;
+    prevCountRef.current = totalCount;
+    if (shouldRingBell(prev, totalCount)) {
+      setRinging(true);
+      const timer = window.setTimeout(() => setRinging(false), 1200);
+      return () => window.clearTimeout(timer);
+    }
+  }, [queriesReady, totalCount]);
+
   const update = useMutation({
     mutationFn: ({ id, state }: { id: string; state: string }) =>
       action("set_mention_state", { notification_id: id, state }),
@@ -144,15 +182,64 @@ export function MentionInbox({ identity, action = mentionAction, onOpenRecord }:
       else navigate(item.view_url);
     } catch { /* Keep the inbox open and display the mutation error. */ }
   };
+  const openOrder = (order: DeliverableOrderGroup) => {
+    const url = `/app/sales-order/${order.sales_order}`;
+    setOpen(false);
+    if (onOpenRecord) onOpenRecord(url);
+    else navigate(url);
+  };
+  const deliverOrderInChat = (order: DeliverableOrderGroup) => {
+    setOpen(false);
+    navigate("/chat", { state: { prefillMessage: buildDeliverChatPrompt(order) } });
+  };
+  const openAllDeliverable = () => {
+    setOpen(false);
+    navigate("/reports/sales-backlog?only_deliverable=true");
+  };
   if (!enabled) return null;
+
+  const hasDeliverable = deliverableOrders.length > 0;
+  const hasNotifications = totalCount > 0;
+  const bellTitle = canSeeBacklog
+    ? t("mentions.notificationsTitle", { defaultValue: "Notifications" })
+    : t("mentions.title");
+
   return <>
-    <button type="button" onClick={() => { setOpen(true); void inbox.refetch(); }}
-      className="relative rounded p-1.5 text-gray-600 hover:bg-gray-100"
-      aria-label={`${t("mentions.title")} (${inbox.data?.unread_count || 0})`}>
-      <Bell size={19} />
-      {!!inbox.data?.unread_count && <span className="absolute -right-1 -top-1 inline-flex h-5 min-w-5 items-center justify-center whitespace-nowrap rounded-full bg-blue-600 px-1 text-[10px] leading-none tabular-nums text-white">
-        {inbox.data.unread_count > 99 ? "99+" : inbox.data.unread_count}
-      </span>}
+    <button
+      type="button"
+      onClick={() => {
+        setOpen(true);
+        void inbox.refetch();
+        if (canSeeBacklog) void backlog.refetch();
+      }}
+      title={hasDeliverable
+        ? t("mentions.readyToDeliverTooltip", {
+            count: deliverableOrders.length,
+            defaultValue: "{{count}} order(s) ready to deliver",
+          })
+        : bellTitle}
+      className={[
+        "relative inline-flex items-center gap-1.5 rounded-full transition-colors",
+        hasNotifications
+          ? hasDeliverable
+            ? "bg-amber-50 px-2.5 py-1.5 text-amber-800 ring-1 ring-amber-300/90 hover:bg-amber-100"
+            : "bg-blue-50 px-2.5 py-1.5 text-blue-700 ring-1 ring-blue-200 hover:bg-blue-100"
+          : "p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+        ringing ? "animate-bell-halo" : "",
+      ].join(" ")}
+      aria-label={`${bellTitle} (${totalCount})`}
+    >
+      <Bell size={19} className={ringing ? "animate-bell-ring" : ""} />
+      {hasNotifications && (
+        <span
+          className={[
+            "inline-flex h-5 min-w-5 items-center justify-center whitespace-nowrap rounded-full px-1.5 text-[11px] font-semibold leading-none tabular-nums text-white",
+            hasDeliverable ? "bg-amber-600" : "bg-blue-600",
+          ].join(" ")}
+        >
+          {totalCount > 99 ? "99+" : totalCount}
+        </span>
+      )}
     </button>
     <dialog ref={dialog} aria-labelledby={heading} onClose={() => setOpen(false)}
       onCancel={e => { e.preventDefault(); setOpen(false); }}
@@ -161,14 +248,107 @@ export function MentionInbox({ identity, action = mentionAction, onOpenRecord }:
       className="fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-none w-full max-w-md border-l bg-white p-0 text-gray-900 shadow-xl backdrop:bg-black/30">
       <div className="flex h-full flex-col">
         <div className="flex items-center justify-between border-b p-4">
-          <h2 id={heading} className="font-semibold">{t("mentions.title")}</h2>
+          <h2 id={heading} className="font-semibold">{bellTitle}</h2>
           <button type="button" onClick={() => setOpen(false)} aria-label={t("mentions.close")} className="rounded p-1 hover:bg-gray-100"><X size={20} /></button>
         </div>
-        <div className="flex gap-2 border-b p-3">
-          {["open", "unread", "done"].map(tab => <button key={tab} type="button" aria-pressed={view === tab}
-            onClick={() => { setView(tab); setOffset(0); update.reset(); }}
-            className={`rounded px-3 py-1.5 text-sm ${view === tab ? "bg-blue-50 text-blue-800" : "hover:bg-gray-50"}`}>
-            {t(`mentions.${tab}`)}</button>)}
+
+        {hasDeliverable && (
+          <section aria-label={t("mentions.readyToDeliver")} className="border-b border-amber-200/80 bg-amber-50/40">
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <div className="flex items-center gap-2">
+                <PackageCheck size={16} className="text-amber-700" />
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-amber-900">
+                  {t("mentions.readyToDeliver")}
+                </h3>
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-600 px-1.5 text-[11px] font-semibold tabular-nums text-white">
+                  {deliverableOrders.length}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={openAllDeliverable}
+                className="inline-flex items-center gap-1 text-xs font-medium text-amber-800 hover:underline"
+              >
+                {t("mentions.viewAll")}
+                <ArrowUpRight size={13} />
+              </button>
+            </div>
+            <div className="max-h-72 divide-y divide-amber-200/60 overflow-y-auto border-t border-amber-200/60">
+              {deliverableOrders.map((order) => (
+                <article key={order.sales_order} className="px-4 py-3">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openOrder(order)}
+                      className="text-left text-sm font-semibold text-gray-900 hover:text-blue-700 hover:underline"
+                    >
+                      {order.sales_order}
+                    </button>
+                    {order.delivery_date && (
+                      <span className="shrink-0 rounded bg-amber-100/80 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-amber-900">
+                        {order.delivery_date}
+                      </span>
+                    )}
+                  </div>
+                  {order.customer_name && (
+                    <div className="mt-0.5 truncate text-xs text-gray-600">{order.customer_name}</div>
+                  )}
+                  <ul className="mt-1.5 space-y-0.5 text-xs text-gray-700">
+                    {order.lines.slice(0, 3).map((line, idx) => (
+                      <li key={`${line.item_code}-${idx}`} className="flex items-center justify-between gap-2">
+                        <span className="truncate">
+                          <span className="font-medium text-gray-900">{line.item_code}</span>
+                          {line.item_name && line.item_name !== line.item_code && (
+                            <span className="ml-1 text-gray-500">{line.item_name}</span>
+                          )}
+                        </span>
+                        <span className="shrink-0 font-medium tabular-nums text-emerald-700">
+                          {formatNumber(line.deliverable_qty)}
+                          {line.deliverable_qty < line.open_qty && (
+                            <span className="font-normal text-gray-500"> / {formatNumber(line.open_qty)}</span>
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                    {order.lines.length > 3 && (
+                      <li className="text-[11px] text-gray-500">
+                        {t("mentions.moreLines", { count: order.lines.length - 3 })}
+                      </li>
+                    )}
+                  </ul>
+                  <div className="mt-2.5 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => deliverOrderInChat(order)}
+                      className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-amber-700"
+                    >
+                      <MessageSquare size={12} />
+                      {t("mentions.deliverInChat")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openOrder(order)}
+                      className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                    >
+                      {t("mentions.openOrder")}
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <div className="flex items-center justify-between border-b px-3 py-2.5">
+          <div className="flex gap-1.5">
+            {["open", "unread", "done"].map(tab => <button key={tab} type="button" aria-pressed={view === tab}
+              onClick={() => { setView(tab); setOffset(0); update.reset(); }}
+              className={`rounded px-3 py-1.5 text-sm ${view === tab ? "bg-blue-50 text-blue-800" : "hover:bg-gray-50"}`}>
+              {t(`mentions.${tab}`)}</button>)}
+          </div>
+          {canSeeBacklog && (
+            <span className="pr-1 text-xs font-medium text-gray-500">{t("mentions.title")}</span>
+          )}
         </div>
         <div className="flex-1 overflow-y-auto">
           {(inbox.error || update.error) && <p role="alert" className="p-4 text-sm text-red-600">{(inbox.error || update.error)?.message}

@@ -36,7 +36,22 @@ import {
 } from "@/hooks/use-pdf-templates";
 import { useBaseCurrency } from "@/hooks/use-base-currency";
 import { useTranslation } from "react-i18next";
-import { Printer } from "lucide-react";
+import { ArrowUpRight, MessageSquare, PackageCheck, Printer, X } from "lucide-react";
+import {
+  buildDeliverChatPrompt,
+  groupDeliverableBackorders,
+  type DeliverableBackorderLine,
+} from "@/lib/deliverable-backorders";
+
+const STOCK_MOVING_DOCTYPES = new Set([
+  "purchase-receipt",
+  "stock-entry",
+  "purchase-invoice",
+  "delivery-note",
+  "sales-invoice",
+  "pos-invoice",
+  "consignment-withdrawal",
+]);
 
 // ---------------------------------------------------------------------------
 // Link resolution — where does clicking "customer" / "account" / etc. lead?
@@ -1018,6 +1033,14 @@ export default function DocumentFormPage() {
   usePageTitle(isNew ? (config?.label ?? null) : (name ?? config?.label ?? null));
 
   const [formData, setFormData] = useState<any>({});
+  const [deliverableBackorders, setDeliverableBackorders] = useState<DeliverableBackorderLine[]>([]);
+  useEffect(() => {
+    setDeliverableBackorders([]);
+  }, [doctype, name]);
+  const deliverableGroups = useMemo(
+    () => groupDeliverableBackorders(deliverableBackorders),
+    [deliverableBackorders],
+  );
   // Only user edits mark the form dirty; loads, saves and programmatic
   // defaults (e.g. currency) leave it clean.
   const { dirty, markDirty, markClean } = useUnsavedChanges();
@@ -1138,9 +1161,16 @@ export default function DocumentFormPage() {
     mutationFn: () => api.submitDocument(doctype!, name!),
     onSuccess: (result) => {
       setFormData(result);
+      setDeliverableBackorders(
+        Array.isArray(result?._deliverable_backorders) ? result._deliverable_backorders : [],
+      );
       markClean();
       queryClient.invalidateQueries({ queryKey: ["document", doctype, name] });
       queryClient.invalidateQueries({ queryKey: ["documents", doctype] });
+      if (doctype && STOCK_MOVING_DOCTYPES.has(doctype)) {
+        queryClient.invalidateQueries({ queryKey: ["report", "sales-backlog"] });
+        queryClient.invalidateQueries({ queryKey: ["report", "stock-detail"] });
+      }
       if (doctype === "reservation" || doctype === "asset") {
         queryClient.invalidateQueries({ queryKey: ["fleet-calendar"] });
         queryClient.invalidateQueries({ queryKey: ["availability"] });
@@ -1152,9 +1182,14 @@ export default function DocumentFormPage() {
     mutationFn: () => api.cancelDocument(doctype!, name!),
     onSuccess: (result) => {
       setFormData(result);
+      setDeliverableBackorders([]);
       markClean();
       queryClient.invalidateQueries({ queryKey: ["document", doctype, name] });
       queryClient.invalidateQueries({ queryKey: ["documents", doctype] });
+      if (doctype && STOCK_MOVING_DOCTYPES.has(doctype)) {
+        queryClient.invalidateQueries({ queryKey: ["report", "sales-backlog"] });
+        queryClient.invalidateQueries({ queryKey: ["report", "stock-detail"] });
+      }
       if (doctype === "reservation" || doctype === "asset") {
         queryClient.invalidateQueries({ queryKey: ["fleet-calendar"] });
         queryClient.invalidateQueries({ queryKey: ["availability"] });
@@ -1379,6 +1414,109 @@ export default function DocumentFormPage() {
               })}
         </div>
       ))}
+
+      {deliverableGroups.length > 0 && (
+        <div
+          role="status"
+          className="rounded-lg border border-amber-300/80 bg-amber-50/80 p-4 text-sm text-amber-950"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <PackageCheck size={18} className="mt-0.5 shrink-0 text-amber-700" />
+              <div>
+                <div className="font-semibold text-amber-950">
+                  {t("mentions.receiptBackordersTitle", {
+                    count: deliverableGroups.length,
+                    defaultValue: "{{count}} open sales order(s) can now be delivered",
+                  })}
+                </div>
+                <p className="mt-0.5 text-xs text-amber-900/80">
+                  {t("mentions.receiptBackordersSubtitle", {
+                    defaultValue: "Stock received on this document satisfies waiting backorders.",
+                  })}
+                </p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <Link
+                to="/reports/sales-backlog?only_deliverable=true"
+                className="inline-flex items-center gap-1 text-xs font-medium text-amber-800 hover:underline"
+              >
+                {t("mentions.viewAll")}
+                <ArrowUpRight size={13} />
+              </Link>
+              <button
+                type="button"
+                onClick={() => setDeliverableBackorders([])}
+                aria-label={t("mentions.close")}
+                className="rounded p-1 text-amber-800 hover:bg-amber-100"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </div>
+          <div className="mt-3 divide-y divide-amber-200/70 rounded-md border border-amber-200/80 bg-white">
+            {deliverableGroups.map((order) => (
+              <div
+                key={order.sales_order}
+                className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <Link
+                      to={`/app/sales-order/${order.sales_order}`}
+                      className="font-semibold text-gray-900 hover:text-blue-700 hover:underline"
+                    >
+                      {order.sales_order}
+                    </Link>
+                    {order.customer_name && (
+                      <span className="truncate text-xs text-gray-600">{order.customer_name}</span>
+                    )}
+                    {order.delivery_date && (
+                      <span className="rounded bg-amber-100/80 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-amber-900">
+                        {order.delivery_date}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-gray-600">
+                    {order.lines.map((line, idx) => (
+                      <span key={`${line.item_code}-${idx}`}>
+                        <span className="font-medium text-emerald-700">
+                          {formatNumber(line.deliverable_qty)}
+                        </span>
+                        {line.deliverable_qty < line.open_qty && (
+                          <span className="text-gray-400">/{formatNumber(line.open_qty)}</span>
+                        )}{" "}
+                        × <span className="font-medium text-gray-800">{line.item_code}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate("/chat", {
+                        state: { prefillMessage: buildDeliverChatPrompt(order, name) },
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-amber-700"
+                  >
+                    <MessageSquare size={12} />
+                    {t("mentions.deliverInChat")}
+                  </button>
+                  <Link
+                    to={`/app/sales-order/${order.sales_order}`}
+                    className="inline-flex items-center rounded-md border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                  >
+                    {t("mentions.openOrder")}
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Parent fields */}
       <Card>

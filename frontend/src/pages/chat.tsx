@@ -327,7 +327,9 @@ export default function ChatPage() {
     if (navState?.prefillMessage && consumedNavStateRef.current !== navState) {
       consumedNavStateRef.current = navState;
       setInput(navState.prefillMessage);
-      saveChatDraft(sessionId, navState.prefillMessage);
+      if (sessionId) {
+        saveChatDraft(sessionId, navState.prefillMessage);
+      }
       window.setTimeout(() => inputRef.current?.focus(), 50);
     } else if (!navState?.prefillMessage) {
       consumedNavStateRef.current = null;
@@ -335,7 +337,12 @@ export default function ChatPage() {
     }
   }, [sessionId, demoRequested, location.state]);
 
-  // If no sessionId, create one and redirect
+  const locationStateRef = useRef(location.state);
+  useEffect(() => {
+    locationStateRef.current = location.state;
+  }, [location.state]);
+
+  // If no sessionId, create one and redirect (preserving any prefill navigation state)
   useEffect(() => {
     if (sessionId || !isConnected) return;
 
@@ -343,7 +350,15 @@ export default function ChatPage() {
     createSession()
       .then((session) => {
         if (!cancelled) {
-          navigate(`/chat/${session.id}`, { replace: true });
+          const pendingState = locationStateRef.current;
+          const forwardedState =
+            pendingState && typeof pendingState === "object"
+              ? { ...(pendingState as Record<string, unknown>) }
+              : undefined;
+          navigate(`/chat/${session.id}`, {
+            replace: true,
+            ...(forwardedState ? { state: forwardedState } : {}),
+          });
         }
       })
       .catch(() => {

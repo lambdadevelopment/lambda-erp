@@ -3,7 +3,7 @@
 import re
 import time
 
-from lambda_erp.utils import _dict, now
+from lambda_erp.utils import _dict, flt, now
 from api.time_filters import resolve_time_filter, time_predicate, time_quality, page_metadata, time_filter_fields
 from lambda_erp.database import get_db, get_write_generation
 from lambda_erp import permissions
@@ -582,8 +582,70 @@ def document_field_metadata(doctype_slug: str) -> dict:
     }
 
 
+_RESPONSE_ONLY_DOC_FIELDS = frozenset({"_validation", "_deliverable_backorders"})
 _RESPONSE_ONLY_CHILD_FIELDS = frozenset({"batch_expiry_date"})
 _BATCH_EXPIRY_DISPLAY_DOCTYPES = frozenset({"Delivery Note", "Sales Invoice", "POS Invoice", "Consignment Withdrawal"})
+
+
+def _deliverable_backorders_for_receipt(doctype: str, doc_dict: dict) -> list[dict]:
+    """Return open Sales Order lines that can now be delivered for items received by `doc_dict`.
+
+    Applies to incoming stock documents (Purchase Receipt, stock-updating Purchase Invoice,
+    and Stock Entry rows with a target warehouse). Respects Sales Order read permissions,
+    the `sales-backlog` report gate, and record-level scoping.
+    """
+    if doctype not in ("Purchase Receipt", "Purchase Invoice", "Stock Entry"):
+        return []
+    if doctype in ("Purchase Receipt", "Purchase Invoice") and doc_dict.get("is_return"):
+        return []
+    if doctype == "Purchase Invoice" and not flt(doc_dict.get("update_stock")):
+        return []
+
+    items = doc_dict.get("items") or []
+    received_slots: set[tuple[str, str]] = set()
+    received_items: set[str] = set()
+    for row in items:
+        item_code = row.get("item_code")
+        if not item_code or flt(row.get("qty")) <= 0:
+            continue
+        if doctype == "Stock Entry":
+            warehouse = row.get("t_warehouse") or doc_dict.get("to_warehouse") or ""
+            if not warehouse:
+                continue
+        else:
+            warehouse = row.get("warehouse") or doc_dict.get("set_warehouse") or ""
+        received_items.add(item_code)
+        if warehouse:
+            received_slots.add((item_code, warehouse))
+
+    if not received_items:
+        return []
+    if not permissions.can("Sales Order", "read") or permissions.artifact_denied("report", "sales-backlog"):
+        return []
+
+    from lambda_erp.backlog import sales_backlog
+    single_item = next(iter(received_items)) if len(received_items) == 1 else None
+    rows = sales_backlog(item_code=single_item, only_deliverable=True, with_purchase_orders=False)
+    matched = [
+        row for row in rows
+        if row.get("item_code") in received_items
+        and (not received_slots or (row.get("item_code"), row.get("warehouse") or "") in received_slots)
+    ]
+    scoped = permissions.scope_rows("report", "sales-backlog", matched)
+    return [
+        {
+            "sales_order": row["sales_order"],
+            "customer": row.get("customer"),
+            "customer_name": row.get("customer_name") or row.get("customer"),
+            "delivery_date": str(row["delivery_date"])[:10] if row.get("delivery_date") else None,
+            "item_code": row["item_code"],
+            "item_name": row.get("item_name") or row["item_code"],
+            "warehouse": row.get("warehouse"),
+            "open_qty": row["open_qty"],
+            "deliverable_qty": row["deliverable_qty"],
+        }
+        for row in scoped
+    ]
 
 
 def _attach_batch_expiry(doctype: str, result: dict) -> None:
@@ -647,7 +709,7 @@ def _validate_document_input(doctype, cls, data):
     if not isinstance(data, dict):
         raise ValidationError("Document data must be an object")
     # Response-only annotations can accompany a round trip through the form.
-    data = {key: value for key, value in data.items() if key != "_validation"}
+    data = {key: value for key, value in data.items() if key not in _RESPONSE_ONLY_DOC_FIELDS}
     db = get_db()
     allowed = db._get_table_columns(doctype) | set(cls.CHILD_TABLES) | set(cls.INPUT_FIELDS)
     unknown = set(data) - allowed
@@ -825,7 +887,13 @@ def submit_document(doctype_slug: str, name: str) -> dict:
     permissions.require_readable(doctype, name)
     doc = cls.load(name)
     doc.submit()
-    return permissions.redact_document(doctype, doc.as_dict())
+    raw = doc.as_dict()
+    result = permissions.redact_document(doctype, raw)
+    _attach_batch_expiry(doctype, result)
+    backorders = _deliverable_backorders_for_receipt(doctype, raw)
+    if backorders:
+        result["_deliverable_backorders"] = backorders
+    return result
 
 
 def cancel_document(doctype_slug: str, name: str) -> dict:

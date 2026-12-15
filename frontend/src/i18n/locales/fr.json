@@ -1500,7 +1500,16 @@
     "markUnread": "Marquer comme non lue",
     "markRead": "Marquer comme lue",
     "previous": "Précédent",
-    "next": "Suivant"
+    "next": "Suivant",
+    "notificationsTitle": "Notifications",
+    "readyToDeliver": "Prêt à livrer",
+    "readyToDeliverTooltip": "{{count}} commande(s) client prête(s) à livrer",
+    "viewAll": "Voir tout",
+    "deliverInChat": "Livrer dans le chat",
+    "openOrder": "Ouvrir la commande",
+    "moreLines": "+{{count}} autre(s) ligne(s)",
+    "receiptBackordersTitle": "{{count}} commande(s) client ouverte(s) peuvent maintenant être livrées",
+    "receiptBackordersSubtitle": "Le stock réceptionné sur ce document couvre des reliquats en attente."
   },
   "attachments": {
     "defaultHidden": "Par défaut : {{name}}",

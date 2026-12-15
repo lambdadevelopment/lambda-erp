@@ -745,6 +745,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
                 if (flashTarget) {
                   triggerNavigationFlash(flashTarget.group, flashTarget.item);
                 }
+                if (
+                  pendingToolCall.tool === "submit_document" ||
+                  pendingToolCall.tool === "cancel_document" ||
+                  pendingToolCall.tool === "run_action"
+                ) {
+                  queryClient.invalidateQueries({ queryKey: ["report", "sales-backlog"] });
+                  queryClient.invalidateQueries({ queryKey: ["report", "stock-detail"] });
+                }
               }
             }
             pendingToolCallsRef.current = {

@@ -1279,7 +1279,16 @@
     "markUnread": "Mark unread",
     "markRead": "Mark read",
     "previous": "Previous",
-    "next": "Next"
+    "next": "Next",
+    "notificationsTitle": "Notifications",
+    "readyToDeliver": "Ready to deliver",
+    "readyToDeliverTooltip": "{{count}} open sales order(s) ready to deliver",
+    "viewAll": "View all",
+    "deliverInChat": "Deliver in Chat",
+    "openOrder": "Open order",
+    "moreLines": "+{{count}} more line(s)",
+    "receiptBackordersTitle": "{{count}} open sales order(s) can now be delivered",
+    "receiptBackordersSubtitle": "Stock received on this document satisfies waiting backorders."
   },
   "attachments": {
     "defaultHidden": "Default: {{name}}",
