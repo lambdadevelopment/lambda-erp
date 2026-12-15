@@ -379,9 +379,10 @@ class ChatStepTests(unittest.TestCase):
             )
         db.conn.commit()
 
-        # Default response includes 30d window and omits custom when no bounds passed.
+        # Default response includes 5m, 30d, and 1y windows and omits custom when no bounds passed.
         base = admin_router.demo_spend_overview(from_ts=None, to_ts=None, from_date=None, to_date=None)
-        self.assertIn('30d', base['windows'])
+        for win in ('5m', '1h', '24h', '7d', '30d', '1y'):
+            self.assertIn(win, base['windows'])
         self.assertNotIn('custom', base)
 
         # Custom range via from_ts/to_ts selects only the mid rows.

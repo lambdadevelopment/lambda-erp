@@ -21,6 +21,7 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 
 # Fixed windows the UI offers. Ordered for display.
 _WINDOWS = [
+    ("5m", 5 * 60),
     ("1h", 3600),
     ("2h", 2 * 3600),
     ("4h", 4 * 3600),
@@ -28,6 +29,7 @@ _WINDOWS = [
     ("24h", 24 * 3600),
     ("7d", 7 * 24 * 3600),
     ("30d", 30 * 24 * 3600),
+    ("1y", 365 * 24 * 3600),
 ]
 
 

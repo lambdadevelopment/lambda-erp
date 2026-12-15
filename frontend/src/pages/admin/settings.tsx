@@ -9,43 +9,33 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/utils";
+import { formatDateTimeLocal, presetRange } from "@/lib/date-time-range";
 import { AppConnectionSetup } from "@/components/settings/app-connection-setup";
+import { DateTimeRangePicker } from "@/components/settings/date-time-range-picker";
 import { MailSettingsCard } from "@/components/settings/mail-settings";
 import { LanguageSelect } from "@/components/ui/language-select";
 
-// Map window keys (as returned by /admin/demo-spend) to hours so we can
-// normalize spend to $/hour for cross-window comparison.
-const DEMO_SPEND_WINDOWS: Array<{ value: string; label: string; hours?: number }> = [
-  { value: "1h", label: "Last 1 hour", hours: 1 },
-  { value: "2h", label: "Last 2 hours", hours: 2 },
-  { value: "4h", label: "Last 4 hours", hours: 4 },
-  { value: "12h", label: "Last 12 hours", hours: 12 },
-  { value: "24h", label: "Last 24 hours", hours: 24 },
-  { value: "7d", label: "Last 7 days", hours: 24 * 7 },
-  { value: "30d", label: "Last 30 days", hours: 24 * 30 },
-  { value: "this_month", label: "This month" },
-  { value: "last_month", label: "Last month" },
-  { value: "custom", label: "Custom range" },
+// Preset windows (matching lambda.dev/usage order + intermediate ERP windows)
+// plus "custom". `hours` normalizes spend to $/hour for cross-window comparison.
+const DEMO_SPEND_WINDOWS: Array<{
+  value: string;
+  label: string;
+  durationMs?: number;
+  hours?: number;
+}> = [
+  { value: "1y", label: "Last 1 year", durationMs: 365 * 24 * 3600_000, hours: 365 * 24 },
+  { value: "30d", label: "Last 30 days", durationMs: 30 * 24 * 3600_000, hours: 30 * 24 },
+  { value: "7d", label: "Last 7 days", durationMs: 7 * 24 * 3600_000, hours: 7 * 24 },
+  { value: "24h", label: "Last 24 hours", durationMs: 24 * 3600_000, hours: 24 },
+  { value: "12h", label: "Last 12 hours", durationMs: 12 * 3600_000, hours: 12 },
+  { value: "4h", label: "Last 4 hours", durationMs: 4 * 3600_000, hours: 4 },
+  { value: "2h", label: "Last 2 hours", durationMs: 2 * 3600_000, hours: 2 },
+  { value: "1h", label: "Last 1 hour", durationMs: 3600_000, hours: 1 },
+  { value: "5m", label: "Last 5 minutes", durationMs: 5 * 60_000, hours: 5 / 60 },
+  { value: "custom", label: "Custom" },
 ];
 
-function toDateInputValue(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function localDateRangeToTimestamps(fromDate: string, toDate: string): { fromTs: number; toTs: number } | null {
-  const f = fromDate.split("-").map(Number);
-  const t = toDate.split("-").map(Number);
-  if (f.length !== 3 || t.length !== 3 || f.some(Number.isNaN) || t.some(Number.isNaN)) {
-    return null;
-  }
-  const start = new Date(f[0], f[1] - 1, f[2], 0, 0, 0, 0).getTime() / 1000;
-  const end = new Date(t[0], t[1] - 1, t[2], 23, 59, 59, 999).getTime() / 1000;
-  if (end <= start) return null;
-  return { fromTs: start, toTs: end };
-}
+const DEFAULT_WINDOW_KEY = "1h";
 
 function fmtUsd(v: number): string {
   if (v === 0) return "$0.00";
@@ -55,57 +45,58 @@ function fmtUsd(v: number): string {
 
 function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
   const { t } = useTranslation();
-  const [windowKey, setWindowKey] = useState<string>("1h");
-  const [customFrom, setCustomFrom] = useState<string>(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 7);
-    return toDateInputValue(d);
-  });
-  const [customTo, setCustomTo] = useState<string>(() => toDateInputValue(new Date()));
+  const [windowKey, setWindowKey] = useState<string>(DEFAULT_WINDOW_KEY);
+  const [range, setRange] = useState<[Date, Date]>(() => presetRange(3600_000));
 
-  const isCustomMode =
-    windowKey === "this_month" || windowKey === "last_month" || windowKey === "custom";
-
-  const customRange = useMemo<{ fromTs: number; toTs: number; label: string } | null>(() => {
-    if (!isCustomMode) return null;
-    const now = new Date();
-    if (windowKey === "this_month") {
-      const start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0).getTime() / 1000;
-      // Round to the current minute so queryKey stays stable between renders.
-      const end = Math.ceil(now.getTime() / 60_000) * 60;
-      return { fromTs: start, toTs: Math.max(end, start + 60), label: "this month" };
-    }
-    if (windowKey === "last_month") {
-      const start = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0).getTime() / 1000;
-      const end = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999).getTime() / 1000;
-      return { fromTs: start, toTs: end, label: "last month" };
-    }
-    const parsed = localDateRangeToTimestamps(customFrom, customTo);
-    if (!parsed) return null;
-    return { ...parsed, label: `${customFrom} – ${customTo}` };
-  }, [isCustomMode, windowKey, customFrom, customTo]);
-
-  const invalidCustomRange = windowKey === "custom" && customRange === null;
+  const isCustomMode = windowKey === "custom";
+  const customFromTs = isCustomMode ? range[0].getTime() / 1000 : null;
+  const customToTs = isCustomMode ? range[1].getTime() / 1000 : null;
 
   const { data, isLoading, isFetching, error, refetch, dataUpdatedAt } = useQuery({
-    queryKey: ["demo-spend", customRange?.fromTs ?? null, customRange?.toTs ?? null],
+    queryKey: ["demo-spend", customFromTs, customToTs],
     queryFn: () =>
       api.getDemoSpend(
-        customRange ? { from_ts: customRange.fromTs, to_ts: customRange.toTs } : undefined,
+        customFromTs !== null && customToTs !== null
+          ? { from_ts: customFromTs, to_ts: customToTs }
+          : undefined,
       ),
-    enabled: !invalidCustomRange,
     placeholderData: (prev) => prev,
     // Refresh once a minute — demo spend changes slowly; no need to poll harder.
     refetchInterval: 60_000,
   });
 
-  const windowSpec = DEMO_SPEND_WINDOWS.find((w) => w.value === windowKey)!;
+  const windowSpec =
+    DEMO_SPEND_WINDOWS.find((w) => w.value === windowKey) ?? DEMO_SPEND_WINDOWS[7];
+
+  const handlePresetChange = (nextKey: string) => {
+    setWindowKey(nextKey);
+    const nextSpec = DEMO_SPEND_WINDOWS.find((w) => w.value === nextKey);
+    if (nextSpec?.durationMs) {
+      setRange(presetRange(nextSpec.durationMs));
+    }
+  };
+
+  const handleRangeCommit = (nextStart: Date, nextEnd: Date) => {
+    setWindowKey("custom");
+    setRange([nextStart, nextEnd]);
+  };
+
+  const handleRefresh = () => {
+    if (!isCustomMode && windowSpec.durationMs) {
+      setRange(presetRange(windowSpec.durationMs));
+    }
+    refetch();
+  };
+
   const activeWindow = isCustomMode ? data?.custom : data?.windows?.[windowKey];
   const activeHours = isCustomMode
-    ? Math.max(data?.custom?.hours ?? (customRange ? (customRange.toTs - customRange.fromTs) / 3600 : 1), 1 / 3600)
+    ? Math.max(
+        data?.custom?.hours ?? (range[1].getTime() - range[0].getTime()) / 3600_000,
+        1 / 3600,
+      )
     : (windowSpec.hours ?? 1);
-  const rangePhrase = customRange
-    ? (windowKey === "custom" ? `from ${customFrom} to ${customTo}` : `over ${customRange.label}`)
+  const rangePhrase = isCustomMode
+    ? `from ${formatDateTimeLocal(range[0])} to ${formatDateTimeLocal(range[1])}`
     : `over ${windowSpec.label.toLowerCase()}`;
   const demoCap = data?.caps?.global_hourly_usd ?? 0;
   // Average hourly demo spend over the selected range. This is the number that
@@ -133,44 +124,31 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
           )}
         </div>
         <div className="flex flex-wrap items-end gap-2">
-          <div className="w-48">
+          <div className="w-40">
             <Select
               label="Time range"
+              placeholder={false}
               options={DEMO_SPEND_WINDOWS.map((w) => ({ value: w.value, label: w.label }))}
               value={windowKey}
-              onChange={(e) => setWindowKey(e.target.value)}
+              onChange={(e) => handlePresetChange(e.target.value)}
             />
           </div>
-          {windowKey === "custom" && (
-            <>
-              <div className="w-40">
-                <Input
-                  label="From"
-                  type="date"
-                  value={customFrom}
-                  onChange={(e) => setCustomFrom(e.target.value)}
-                />
-              </div>
-              <div className="w-40">
-                <Input
-                  label="To"
-                  type="date"
-                  value={customTo}
-                  onChange={(e) => setCustomTo(e.target.value)}
-                />
-              </div>
-            </>
-          )}
+          <DateTimeRangePicker
+            label="Period"
+            start={range[0]}
+            end={range[1]}
+            onCommit={handleRangeCommit}
+          />
           <button
             type="button"
-            onClick={() => refetch()}
-            disabled={isFetching || invalidCustomRange}
+            onClick={handleRefresh}
+            disabled={isFetching}
             title={
               dataUpdatedAt
                 ? `Last updated ${new Date(dataUpdatedAt).toLocaleTimeString()}`
                 : "Refresh now"
             }
-            className="inline-flex h-[38px] items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -189,11 +167,6 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
         </div>
       </div>
 
-      {invalidCustomRange && (
-        <p className="mt-3 text-sm text-amber-700">
-          Select a valid date range where the end date is on or after the start date.
-        </p>
-      )}
       {isLoading && <p className="mt-4 text-sm text-gray-500">Loading spend data...</p>}
       {error && (
         <p className="mt-4 text-sm text-red-600">
@@ -201,7 +174,7 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
         </p>
       )}
 
-      {!invalidCustomRange && activeWindow && (
+      {activeWindow && (
         <div className="mt-5 space-y-5">
           {demoActive ? (
             /* Demo deployments: spend-against-cap is the number that matters. */
