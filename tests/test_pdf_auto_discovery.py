@@ -222,6 +222,94 @@ class PdfAutoDiscoveryTests(unittest.TestCase):
         self.assertIn("INVLOT LOT-2026-01", si_text)
         self.assertIn("INVEXP 2028-09-30", si_text)
 
+    def test_internal_columns_of_linked_records_are_neither_offered_nor_printed(self):
+        from api.pdf import _INTERNAL_PDF_FIELDS, register_internal_pdf_fields
+        dn, _ = self._seed_batched_delivery_and_invoice()
+        db = get_db()
+        db.ensure_column("Customer", "internal_rating", "TEXT")
+        db.ensure_column("Customer", "gln_number", "TEXT")
+        saved = {key: set(value) for key, value in _INTERNAL_PDF_FIELDS.items()}
+        register_internal_pdf_fields("Customer", "internal_rating")  # as a plugin would
+        try:
+            db.set_value("Customer", "C-PDF", {"credit_limit": 98765, "internal_rating": "SLOW-PAYER",
+                                               "gln_number": "7601000000002"})
+            batch_name = db.get_value("Batch", {"item_code": "CAT-LOT", "batch_no": "LOT-2026-01"}, "name")
+            db.set_value("Batch", batch_name, "blocked_reason", "RECALL-FSN-77")
+            company = db.get_value("Delivery Note", dn["name"], "company")
+            db.set_value("Company", company, "default_receivable_account", "SECRET-ACCOUNT-1100")
+            db.commit()
+
+            ref = self.act("get_pdf_template", template="standard", doctype="Delivery Note")["context_reference"]
+            live = ref[ref.index("Live fields available"):]
+            for internal in ("credit_limit", "internal_rating", "blocked_reason", "default_receivable_account"):
+                self.assertNotIn(internal, live)
+            for visible in ("gln_number", "tax_id", "expiry_date"):
+                self.assertIn(visible, live)
+
+            html = """<html><body><h1>{{ title }} {{ doc.name }}</h1>
+            {% if pdf_state_notice %}<p>{{ pdf_state_notice }}</p>{% endif %}
+            <p>{{ company_name }} {{ party_name }}</p>
+            {% for item in items %}<p>{{ item.item_name }}</p>{% endfor %}
+            <p>GLN:{{ party_info.gln_number }} LIMIT:{{ party_info.credit_limit }} RATING:{{ party_info.internal_rating }}
+            ACC:{{ company_info.default_receivable_account }}</p>
+            {% for item in items %}<p>REASON:{{ item.batch.blocked_reason }} EXP:{{ item.batch.expiry_date }}</p>{% endfor %}
+            </body></html>"""
+            tpl = self.act("create_pdf_template", title="Internal fields", doctype="Delivery Note", html=html)["template"]
+            r = self.client.get(f"/api/pdf-templates/{tpl}/preview?document={dn['name']}")
+            self.assertEqual(r.status_code, 200, r.text)
+            text = " ".join(pdf_text(r.content).split())
+            self.assertIn("7601000000002", text)
+            for secret in ("98765", "SLOW-PAYER", "RECALL-FSN-77", "SECRET-ACCOUNT-1100"):
+                self.assertNotIn(secret, text)
+        finally:
+            _INTERNAL_PDF_FIELDS.clear()
+            _INTERNAL_PDF_FIELDS.update(saved)
+
+    def test_linked_records_outside_the_record_scope_only_give_the_letterhead_fields(self):
+        from lambda_erp import permissions
+        from api.pdf import _load_linked_rows
+        db = get_db()
+        db.ensure_column("Customer", "gln_number", "TEXT")
+        db.set_value("Customer", "C-PDF", {"gln_number": "7601000000003", "address": "Seestrasse 1"})
+        db.commit()
+        baseline = ("customer_name", "address")
+
+        def load(scope):
+            restrictions = {"hidden": frozenset(), "permissions": {"default": None, "doctypes": {}}, "scope": scope}
+            with permissions.acting_as({"user_id": "scoped@example.com", "restrictions": restrictions}):
+                return _load_linked_rows(db, "Customer", {"C-PDF"}, baseline_fields=baseline).get("C-PDF", {})
+
+        inside = load({"customer": frozenset({"C-PDF"})})
+        self.assertEqual(inside.get("gln_number"), "7601000000003")  # full row inside the scope
+        outside = load({"customer": frozenset({"C-OTHER"})})
+        self.assertEqual(set(outside) - {"name"}, set(baseline))      # letterhead fields only
+        self.assertEqual(outside["address"], "Seestrasse 1")
+        self.assertNotIn("gln_number", outside)
+
+    def test_link_field_named_like_an_existing_context_variable_does_not_break_rendering(self):
+        from api.services import DOCUMENT_CLASSES
+        dn, _ = self._seed_batched_delivery_and_invoice()
+        cls = DOCUMENT_CLASSES["Delivery Note"]
+        original = getattr(cls, "LINK_FIELDS", None)
+        # A plugin link field "party" would produce "party_info", which the renderer already provides.
+        cls.LINK_FIELDS = {**(original or {}), "party": "Customer"}
+        try:
+            # The preview renders afresh (a submitted document's own PDF is served from its archive).
+            html = """<html><body><h1>{{ title }} {{ doc.name }}</h1>
+            {% if pdf_state_notice %}<p>{{ pdf_state_notice }}</p>{% endif %}
+            <p>{{ company_name }} {{ party_name }} {{ party_info.customer_name }}</p>
+            {% for item in items %}<p>{{ item.item_name }}</p>{% endfor %}</body></html>"""
+            tpl = self.act("create_pdf_template", title="Collision", doctype="Delivery Note", html=html)["template"]
+            r = self.client.get(f"/api/pdf-templates/{tpl}/preview?document={dn['name']}")
+            self.assertEqual(r.status_code, 200, r.text)
+            # party_info is still the customer's record, not replaced by the plugin link.
+            self.assertIn("Ada Example Ada Example", " ".join(pdf_text(r.content).split()))
+        finally:
+            if original is None:
+                del cls.LINK_FIELDS
+            else:
+                cls.LINK_FIELDS = original
+
     def test_plugin_added_columns_are_auto_discovered_and_printable(self):
         dn, _ = self._seed_batched_delivery_and_invoice()
         db = get_db()

@@ -1,5 +1,6 @@
 """PDF generation for ERP documents."""
 
+import logging
 import io
 import re
 import os
@@ -81,6 +82,33 @@ _SKIP_AUTO_LINK_TARGETS = frozenset({"Account", "Cost Center", "User"})
 _DEDICATED_HEADER_LINKS = frozenset({"customer", "supplier", "company"})
 _DEDICATED_ITEM_LINKS = frozenset({"item_code", "warehouse"})
 
+# Columns of linked records that are never offered to PDF templates: internal
+# configuration and commercial data a customer document must not show, even by
+# a template mistake. Plugins add their own with `register_internal_pdf_fields`.
+_INTERNAL_PDF_FIELDS: dict[str, set[str]] = {
+    "Customer": {"credit_limit", "default_price_list"},
+    "Supplier": {"default_price_list"},
+    "Company": {"default_price_list", "default_sales_tax_template", "default_purchase_tax_template",
+                "proposal_cover_template"},
+    "Item": {"valuation_method"},
+    "Warehouse": {"account"},
+    "Asset": {"purchase_value", "purchase_date", "notes"},
+    "Batch": {"blocked", "blocked_reason"},
+}
+
+
+def register_internal_pdf_fields(doctype: str, *fields: str) -> None:
+    """Mark columns of `doctype` as internal: auto-hydrated linked records and the
+    template field reference leave them out (e.g. a plugin's internal rating)."""
+    _INTERNAL_PDF_FIELDS.setdefault(doctype, set()).update(fields)
+
+
+def is_internal_pdf_field(doctype: str, column: str) -> bool:
+    """Internal columns of a linked record: marked ones, ledger accounts and cost centers."""
+    return (column in _INTERNAL_LINK_COLUMNS or column in _INTERNAL_PDF_FIELDS.get(doctype, ())
+            or column.endswith("_account") or "cost_center" in column)
+
+
 _PARTY_BASELINE_FIELDS = ("email", "phone", "address", "city", "zip_code", "country", "tax_id")
 _COMPANY_BASELINE_FIELDS = ("company_name", "email", "phone", "address", "city", "zip_code", "country", "tax_id", "iban")
 
@@ -98,7 +126,7 @@ def _clean_linked_record(doctype: str, row) -> dict:
     """Return a permission-redacted copy of a linked DB row without internal columns."""
     from lambda_erp import permissions
     data = permissions.redact_document(doctype, _get_dict(row)) or {}
-    return {k: v for k, v in data.items() if k not in _INTERNAL_LINK_COLUMNS}
+    return {k: v for k, v in data.items() if not is_internal_pdf_field(doctype, k)}
 
 
 def _load_linked_rows(db, doctype: str, names, *, baseline_fields: tuple[str, ...] = ()) -> dict[str, dict]:
@@ -114,18 +142,28 @@ def _load_linked_rows(db, doctype: str, names, *, baseline_fields: tuple[str, ..
     keys = sorted({str(n) for n in names if n})
     if not keys or not db._get_table_columns(doctype):
         return {}
-    placeholders = ", ".join("?" for _ in keys)
+    result: dict[str, dict] = {}
     if permissions.can(doctype, "read"):
-        rows = db.sql(f'SELECT * FROM "{doctype}" WHERE name IN ({placeholders})', keys)
-        return {row["name"]: _clean_linked_record(doctype, row) for row in rows}
-    if not baseline_fields:
-        return {}
+        # Full rows only for records inside the principal's record scope (customer,
+        # warehouse, ... rules), the same rows `require_record_visible` allows.
+        conditions = permissions.record_conditions(doctype)
+        scope_sql = f' AND ({" AND ".join(conditions)})' if conditions else ""
+        placeholders = ", ".join("?" for _ in keys)
+        rows = db.sql(f'SELECT * FROM "{doctype}" WHERE name IN ({placeholders}){scope_sql}', keys)
+        result = {row["name"]: _clean_linked_record(doctype, row) for row in rows}
+        keys = [key for key in keys if key not in result]
+    if not keys or not baseline_fields:
+        return result
+    # Not readable, or outside the record scope: only what letterhead and address printing
+    # need (as before auto-hydration), so the document the user may render stays complete.
     cols = [c for c in ("name", *baseline_fields) if c in db._get_table_columns(doctype)]
     if "name" not in cols:
-        return {}
+        return result
     col_sql = ", ".join(f'"{c}"' for c in cols)
+    placeholders = ", ".join("?" for _ in keys)
     rows = db.sql(f'SELECT {col_sql} FROM "{doctype}" WHERE name IN ({placeholders})', keys)
-    return {row["name"]: _clean_linked_record(doctype, row) for row in rows}
+    result.update({row["name"]: _clean_linked_record(doctype, row) for row in rows})
+    return result
 
 
 def _load_batch_rows(db, pairs: set[tuple[str, str]]) -> dict[tuple[str, str], dict]:
@@ -137,7 +175,9 @@ def _load_batch_rows(db, pairs: set[tuple[str, str]]) -> dict[tuple[str, str], d
     if not item_codes:
         return {}
     placeholders = ", ".join("?" for _ in item_codes)
-    rows = db.sql(f'SELECT * FROM "Batch" WHERE item_code IN ({placeholders})', item_codes)
+    conditions = permissions.record_conditions("Batch")
+    scope_sql = f' AND ({" AND ".join(conditions)})' if conditions else ""
+    rows = db.sql(f'SELECT * FROM "Batch" WHERE item_code IN ({placeholders}){scope_sql}', item_codes)
     out: dict[tuple[str, str], dict] = {}
     for row in rows:
         key = (row.get("item_code") or "", row.get("batch_no") or "")
@@ -154,11 +194,27 @@ def _load_delivery_note_items(db, names: set[str]) -> dict[str, dict]:
         return {}
     hidden = permissions.hidden_fields("Delivery Note", "items") | _INTERNAL_LINK_COLUMNS | {"parent"}
     placeholders = ", ".join("?" for _ in keys)
-    rows = db.sql(f'SELECT * FROM "Delivery Note Item" WHERE name IN ({placeholders})', keys)
+    conditions = permissions.record_conditions("Delivery Note")
+    scope_sql = (f' AND parent IN (SELECT name FROM "Delivery Note" WHERE {" AND ".join(conditions)})'
+                 if conditions else "")
+    rows = db.sql(f'SELECT * FROM "Delivery Note Item" WHERE name IN ({placeholders}){scope_sql}', keys)
     return {
-        row["name"]: {k: v for k, v in _get_dict(row).items() if k not in hidden}
+        row["name"]: {k: v for k, v in _get_dict(row).items()
+                      if k not in hidden and not is_internal_pdf_field("Delivery Note Item", k)}
         for row in rows
     }
+
+
+def _merge_link_context(target: dict, extra: dict, where: str) -> None:
+    """Add auto-discovered `<field>_info` entries without replacing anything the
+    renderer already provides (e.g. a plugin link field named `party` must not
+    replace `party_info`, nor crash rendering with a duplicate keyword)."""
+    for key, value in extra.items():
+        if key in target:
+            logging.getLogger(__name__).warning(
+                "PDF context for %s: linked record %r not added, the name is already in use", where, key)
+            continue
+        target[key] = value
 
 
 def extra_pdf_links(doctype: str) -> tuple[dict[str, str], dict[str, str]]:
@@ -249,7 +305,7 @@ def _enrich_items(db, doctype: str, items: list[dict]) -> None:
             item["expiry_date"] = str(batch["expiry_date"])[:10]
 
         for field, rows_by_name in extra_loaded.items():
-            item[f"{field}_info"] = rows_by_name.get(item.get(field) or "", {})
+            _merge_link_context(item, {f"{field}_info": rows_by_name.get(item.get(field) or "", {})}, f"{doctype} line")
 
 
 @dataclass(frozen=True)
@@ -559,8 +615,8 @@ def _render_commercial_pdf(doctype, name, doc, contract, layout=None, blocked=No
         # true when any line is recurring OR the notes carry a `>>` price line.
         recurring_summary=recurring_summary,
         show_frequency=show_frequency,
-        **extra_header_context,
     )
+    _merge_link_context(context, extra_header_context, doctype)
 
     # Deployment plugins may augment the context (e.g. a Swiss QR-bill image for
     # invoices). Provider errors must fail the export.

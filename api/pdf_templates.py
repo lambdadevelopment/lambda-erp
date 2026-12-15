@@ -743,7 +743,9 @@ _SCHEMA_INTERNAL = frozenset({"creation", "modified", "discarded", "parent", "pd
 
 
 def _schema_fields(table: str, *, perm_doctype: str | None = None, child: str | None = None,
-                   extra: tuple[str, ...] = ()) -> list[str]:
+                   extra: tuple[str, ...] = (), linked: bool = True) -> list[str]:
+    """Columns a template can use. `linked=False` for the document itself and its own
+    lines, which are printed as they are; linked records leave out internal columns."""
     from lambda_erp import permissions
     db = get_db()
     if perm_doctype and not permissions.can(perm_doctype, "read"):
@@ -751,8 +753,10 @@ def _schema_fields(table: str, *, perm_doctype: str | None = None, child: str | 
     cols = db._get_table_columns(table)
     if not cols:
         return []
+    from api.pdf import is_internal_pdf_field
     hidden = permissions.hidden_fields(perm_doctype, child) if perm_doctype else frozenset()
-    visible = {c for c in cols if c not in _SCHEMA_INTERNAL and c not in hidden}
+    visible = {c for c in cols if c not in _SCHEMA_INTERNAL and c not in hidden
+               and not (linked and is_internal_pdf_field(table, c))}
     visible.update(extra)
     return sorted(visible)
 
@@ -781,13 +785,13 @@ def _live_schema_block(doctype: str) -> str:
         if fields:
             lines.append(f"- {label}: {', '.join(fields)}")
 
-    doc_fields = _schema_fields(doctype, perm_doctype=doctype)
+    doc_fields = _schema_fields(doctype, perm_doctype=doctype, linked=False)
     add("doc" if doctype != "Proposal" else "doc / proposal", doc_fields)
 
     if doctype == "Proposal":
         add("party_info (Customer)", _schema_fields("Customer", perm_doctype="Customer"))
         add("company_info (Company)", _schema_fields("Company", perm_doctype="Company"))
-        add("positions[].items[]", _schema_fields("Quotation Item", perm_doctype="Quotation", child="items"))
+        add("positions[].items[]", _schema_fields("Quotation Item", perm_doctype="Quotation", child="items", linked=False))
         add("positions[].items[].item (Item)", _schema_fields("Item", perm_doctype="Item"))
         add("positions[].items[].warehouse_info (Warehouse)", _schema_fields("Warehouse", perm_doctype="Warehouse"))
     elif doctype == "Reservation":
@@ -812,7 +816,7 @@ def _live_schema_block(doctype: str) -> str:
         if item_cols:
             has_batch_path = "batch_no" in item_cols or "dn_detail" in item_cols
             computed = ("warehouse_name",) + (("expiry_date",) if has_batch_path else ())
-            add("items[]", _schema_fields(item_table, perm_doctype=doctype, child="items", extra=computed))
+            add("items[]", _schema_fields(item_table, perm_doctype=doctype, child="items", extra=computed, linked=False))
             add("items[].item (Item)", _schema_fields("Item", perm_doctype="Item"))
             if has_batch_path:
                 add("items[].batch (Batch)", _schema_fields("Batch", perm_doctype="Batch"))
