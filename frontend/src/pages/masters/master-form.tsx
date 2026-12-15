@@ -21,6 +21,7 @@ import { LinkField } from "@/components/document/link-field";
 import { CompanySalesTaxField } from "@/components/company-sales-tax-field";
 import { RecordNotes, RecordNotesLink } from "@/components/record-notes";
 import { RecordAttachments } from "@/components/record-attachments";
+import { StockDetailView } from "@/components/stock/stock-detail-view";
 
 const TYPE_LABELS: Record<string, string> = {
   customer: "Customer",
@@ -388,6 +389,12 @@ export default function MasterFormPage() {
           })}
         </div>
       </Card>
+
+      {!isNew && name && type === "item" && Number(formData.is_stock_item ?? 1) !== 0 && (
+        <Card title={t("reports.stockOnHand", { defaultValue: "Stock on Hand" })}>
+          <StockDetailView itemCode={name} />
+        </Card>
+      )}
 
       {!isNew && name && <RecordAttachments recordType={type!} recordId={name} />}
       {!isNew && name && <RecordNotes recordType={type!} recordId={name} />}

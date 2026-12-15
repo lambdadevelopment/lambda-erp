@@ -278,6 +278,40 @@ class Consignment(unittest.TestCase):
                 'items': [{'item_code': 'B', 'qty': 1, 'rate': 200, 'warehouse': 'MAIN', 'batch_no': 'LOT-OWN-EXP'}],
             })
 
+    def test_stock_detail_enriches_names_blocked_summary_and_search(self):
+        self.stocked()
+        # Expire LOT-1 (in CONSI-H) and block LOT-2 (in MAIN + CONSI-H).
+        b1 = self.db.get_value('Batch', {'item_code': 'B', 'batch_no': 'LOT-1'}, 'name')
+        b2 = self.db.get_value('Batch', {'item_code': 'B', 'batch_no': 'LOT-2'}, 'name')
+        self.db.set_value('Batch', b1, {'expiry_date': '2020-01-01'})
+        self.db.set_value('Batch', b2, {'blocked': 1, 'blocked_reason': 'QC Hold'})
+        self.db.commit()
+
+        res = _stock_detail(self.db, item_code='B')
+        rows = res['rows']
+        self.assertEqual(len(rows), 3)
+        by_key = {(r['warehouse'], r['batch_no']): r for r in rows}
+        self.assertEqual(by_key[('CONSI-H', 'LOT-1')]['warehouse_name'], 'Consignment Hospital')
+        self.assertEqual(by_key[('CONSI-H', 'LOT-1')]['consignment_customer_name'], 'Hospital')
+        self.assertEqual(by_key[('CONSI-H', 'LOT-1')]['batch_blocked'], 0)
+        self.assertEqual(by_key[('MAIN', 'LOT-2')]['batch_blocked'], 1)
+        self.assertEqual(by_key[('MAIN', 'LOT-2')]['blocked_reason'], 'QC Hold')
+
+        summary = res['summary']
+        self.assertEqual(summary['total_qty'], 10.0)
+        self.assertEqual(summary['own_qty'], 4.0)
+        self.assertEqual(summary['consignment_qty'], 6.0)
+        self.assertEqual(summary['expired_qty'], 4.0)
+        self.assertEqual(summary['blocked_qty'], 6.0)
+        self.assertEqual(summary['available_qty'], 0.0)
+
+        # Search matches customer name, warehouse name, and batch label.
+        by_hospital = _stock_detail(self.db, search='hospital')
+        self.assertTrue(all(r['warehouse'] == 'CONSI-H' for r in by_hospital['rows']))
+        self.assertEqual(by_hospital['summary']['total_qty'], 6.0)
+        by_lot = _stock_detail(self.db, search='lot-1')
+        self.assertEqual([(r['warehouse'], r['batch_no']) for r in by_lot['rows']], [('CONSI-H', 'LOT-1')])
+
 
 if __name__ == '__main__':
     unittest.main()

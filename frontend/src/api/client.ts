@@ -621,7 +621,18 @@ export const api = {
     request<{ rows: any[] }>(`/reports/stock-availability${qs(params)}`),
 
   stockDetail: (params?: Record<string, string>) =>
-    request<{ rows: any[] }>(`/reports/stock-detail${qs(params)}`),
+    request<{
+      rows: any[];
+      summary?: {
+        total_qty: number;
+        own_qty: number;
+        consignment_qty: number;
+        expired_qty: number;
+        blocked_qty: number;
+        reserved_qty: number;
+        available_qty: number;
+      };
+    }>(`/reports/stock-detail${qs(params)}`),
 
   batchMovements: (params: Record<string, string>) =>
     request<{ rows: any[] }>(`/reports/batch-movements${qs(params)}`),

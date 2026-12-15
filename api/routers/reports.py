@@ -388,7 +388,7 @@ def stock_balance(
 
 def _stock_detail_where(item_code=None, warehouse=None, batch_no=None, item_prefix=None, expiring_before=None,
                         include_empty=False, location=None, item_group=None, expiring_after=None,
-                        consignment_customer=None, consignment=None):
+                        consignment_customer=None, consignment=None, search=None):
     where, params = [], []
     if consignment is not None:
         where.append("COALESCE(w.consignment_customer, '') " + ("<> ''" if consignment else "= ''"))
@@ -401,6 +401,16 @@ def _stock_detail_where(item_code=None, warehouse=None, batch_no=None, item_pref
     if item_prefix:
         where.append("d.item_code LIKE ?")
         params.append(item_prefix.replace("%", "") + "%")
+    if search:
+        term = f"%{search.strip().lower()}%"
+        where.append(
+            "(LOWER(d.item_code) LIKE ? OR LOWER(COALESCE(i.item_name, '')) LIKE ? "
+            "OR LOWER(d.warehouse) LIKE ? OR LOWER(COALESCE(w.warehouse_name, '')) LIKE ? "
+            "OR LOWER(COALESCE(w.consignment_customer, '')) LIKE ? "
+            "OR LOWER(COALESCE(c.customer_name, '')) LIKE ? "
+            "OR LOWER(COALESCE(d.location, '')) LIKE ? OR LOWER(COALESCE(d.batch_no, '')) LIKE ?)"
+        )
+        params.extend([term] * 8)
     if expiring_before:
         where.append("b.expiry_date IS NOT NULL AND b.expiry_date <= ?")
         params.append(expiring_before)
@@ -416,6 +426,7 @@ _STOCK_DETAIL_FROM = (
     'FROM "Stock Balance Detail" d '
     'LEFT JOIN "Item" i ON i.name = d.item_code '
     'LEFT JOIN "Warehouse" w ON w.name = d.warehouse '
+    'LEFT JOIN "Customer" c ON c.name = w.consignment_customer '
     'LEFT JOIN "Batch" b ON b.item_code = d.item_code AND b.batch_no = d.batch_no ')
 
 
@@ -446,29 +457,101 @@ def _batch_stock(db, item_code=None, warehouse=None, batch_no=None, item_prefix=
 
 def _stock_detail(db, item_code=None, warehouse=None, location=None, batch_no=None, item_prefix=None,
                   item_group=None, expiring_before=None, expiring_after=None, include_empty=False,
-                  consignment_customer=None, consignment=None):
+                  consignment_customer=None, consignment=None, search=None):
     """Where stock is, in one view: item, warehouse, the customer it lies
-    with (consignment), storage location, batch, expiry date and quantity.
+    with (consignment), storage location, batch, expiry date, blocked status,
+    serial numbers (for serial-tracked items) and quantity.
     Every stock item appears, with an empty batch_no or location where it has
     none. `consignment_customer` shows one customer's consignment stock;
     `consignment` true / false shows only consignment or only own warehouses."""
     permissions.require_artifact("report", "stock-detail")
     where, params = _stock_detail_where(item_code, warehouse, batch_no, item_prefix, expiring_before,
                                         include_empty, location, item_group, expiring_after,
-                                        consignment_customer, consignment)
+                                        consignment_customer, consignment, search)
     rows = db.sql(
-        'SELECT d.item_code, i.item_name, i.item_group, d.warehouse, w.consignment_customer, d.location, '
-        'd.batch_no, b.expiry_date, d.actual_qty '
+        'SELECT d.item_code, i.item_name, i.item_group, i.stock_uom, '
+        'COALESCE(i.has_serial_no, 0) AS has_serial_no, '
+        'd.warehouse, w.warehouse_name, w.consignment_customer, c.customer_name AS consignment_customer_name, '
+        'd.location, d.batch_no, b.name AS batch, b.expiry_date, '
+        'COALESCE(b.blocked, 0) AS batch_blocked, b.blocked_reason, d.actual_qty '
         + _STOCK_DETAIL_FROM
         + (f"WHERE {' AND '.join(where)} " if where else "")
         + 'ORDER BY d.item_code, d.warehouse, d.location, b.expiry_date, d.batch_no', params)
     rows = permissions.scope_rows(
-        "report", "stock-detail", [{**dict(row), "actual_qty": flt(row["actual_qty"])} for row in rows])
+        "report", "stock-detail",
+        [{**dict(row),
+          "actual_qty": flt(row["actual_qty"]),
+          "batch_blocked": int(flt(row.get("batch_blocked"))),
+          "has_serial_no": int(flt(row.get("has_serial_no"))),
+          "serial_nos": []}
+         for row in rows])
+
+    # Attach in-stock serial numbers in a single batched query for serial-tracked items.
+    serial_items = sorted({r["item_code"] for r in rows if r.get("has_serial_no")})
+    if serial_items and db._get_table_columns("Serial No"):
+        placeholders = ", ".join("?" for _ in serial_items)
+        serial_rows = db.sql(
+            f'SELECT item_code, warehouse, COALESCE(location, \'\') AS location, '
+            f'COALESCE(batch_no, \'\') AS batch_no, serial_no '
+            f'FROM "Serial No" WHERE item_code IN ({placeholders}) '
+            f'AND warehouse IS NOT NULL AND warehouse <> \'\' ORDER BY serial_no',
+            serial_items,
+        )
+        by_slot: dict[tuple[str, str, str, str], list[str]] = {}
+        for s in serial_rows:
+            slot = (s["item_code"], s["warehouse"], s["location"] or "", s["batch_no"] or "")
+            by_slot.setdefault(slot, []).append(s["serial_no"])
+        for row in rows:
+            if row.get("has_serial_no"):
+                slot = (row["item_code"], row["warehouse"], row.get("location") or "", row.get("batch_no") or "")
+                row["serial_nos"] = by_slot.get(slot, [])
+
+    # Compute summary totals across the scoped rows + open reservations for those (item, warehouse) pairs.
+    today = nowdate()
+    total_qty = own_qty = consignment_qty = expired_qty = blocked_qty = 0.0
+    pairs: set[tuple[str, str]] = set()
+    for row in rows:
+        qty = flt(row["actual_qty"])
+        total_qty += qty
+        if row.get("consignment_customer"):
+            consignment_qty += qty
+        else:
+            own_qty += qty
+        if row.get("batch_blocked"):
+            blocked_qty += qty
+        elif row.get("expiry_date") and str(row["expiry_date"])[:10] < today:
+            expired_qty += qty
+        pairs.add((row["item_code"], row["warehouse"]))
+
+    reserved_qty = 0.0
+    if pairs and db._get_table_columns("Stock Reservation"):
+        from lambda_erp.stock.reservation import _OPEN_FROM, _OPEN_QTY
+        item_codes = sorted({ic for ic, _ in pairs})
+        placeholders = ", ".join("?" for _ in item_codes)
+        res_rows = db.sql(
+            f'SELECT r.item_code, r.warehouse, SUM({_OPEN_QTY}) AS qty {_OPEN_FROM}'
+            f'AND r.item_code IN ({placeholders}) GROUP BY r.item_code, r.warehouse',
+            item_codes,
+        )
+        for rr in res_rows:
+            if (rr["item_code"], rr["warehouse"]) in pairs:
+                reserved_qty += flt(rr["qty"])
+
+    summary = {
+        "total_qty": round(total_qty, 6),
+        "own_qty": round(own_qty, 6),
+        "consignment_qty": round(consignment_qty, 6),
+        "expired_qty": round(expired_qty, 6),
+        "blocked_qty": round(blocked_qty, 6),
+        "reserved_qty": round(reserved_qty, 6),
+        "available_qty": round(max(0.0, total_qty - blocked_qty - expired_qty - reserved_qty), 6),
+    }
+
     # A deployment adds its own values per row here (a batch attribute, say);
     # the rows are already limited to what the caller may see.
     from lambda_erp.hooks import run_hooks
     run_hooks("Report:stock-detail", rows)
-    return {"rows": rows}
+    return {"rows": rows, "summary": summary}
 
 
 def _stock_availability(db, item_code=None, warehouse=None, item_prefix=None):
@@ -582,9 +665,11 @@ def stock_detail(
     include_empty: bool = False,
     consignment_customer: str | None = None,
     consignment: bool | None = None,
+    search: str | None = None,
 ):
     return _stock_detail(get_db(), item_code, warehouse, location, batch_no, item_prefix, item_group,
-                         expiring_before, expiring_after, include_empty, consignment_customer, consignment)
+                         expiring_before, expiring_after, include_empty, consignment_customer, consignment,
+                         search)
 
 
 @router.get("/batch-stock")

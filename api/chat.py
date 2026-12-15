@@ -2640,7 +2640,7 @@ def _run_report(args):
                              filters.get("batch_no"), filters.get("item_prefix"), filters.get("item_group"),
                              filters.get("expiring_before"), filters.get("expiring_after"),
                              bool(filters.get("include_empty")), filters.get("consignment_customer"),
-                             None if consignment is None else bool(consignment))
+                             None if consignment is None else bool(consignment), filters.get("search"))
     elif report_type == "serial-trace":
         from api.routers.reports import _serial_trace
         if not filters.get("serial_no"):
