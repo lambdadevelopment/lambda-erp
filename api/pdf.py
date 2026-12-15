@@ -73,6 +73,17 @@ DOC_CONFIG = {
 
 SHOW_WAREHOUSE = {"Delivery Note", "Purchase Receipt"}
 
+# Internal audit/housekeeping columns omitted from auto-hydrated linked records.
+_INTERNAL_LINK_COLUMNS = frozenset({"creation", "modified", "discarded"})
+# Master/record types never auto-hydrated into customer-facing PDFs via generic LINK_FIELDS.
+_SKIP_AUTO_LINK_TARGETS = frozenset({"Account", "Cost Center", "User"})
+# Header / child link fields that already have dedicated context names.
+_DEDICATED_HEADER_LINKS = frozenset({"customer", "supplier", "company"})
+_DEDICATED_ITEM_LINKS = frozenset({"item_code", "warehouse"})
+
+_PARTY_BASELINE_FIELDS = ("email", "phone", "address", "city", "zip_code", "country", "tax_id")
+_COMPANY_BASELINE_FIELDS = ("company_name", "email", "phone", "address", "city", "zip_code", "country", "tax_id", "iban")
+
 
 def _get_dict(row):
     """Convert a database row to a plain dict."""
@@ -81,6 +92,164 @@ def _get_dict(row):
     if isinstance(row, dict):
         return row
     return dict(row) if row else {}
+
+
+def _clean_linked_record(doctype: str, row) -> dict:
+    """Return a permission-redacted copy of a linked DB row without internal columns."""
+    from lambda_erp import permissions
+    data = permissions.redact_document(doctype, _get_dict(row)) or {}
+    return {k: v for k, v in data.items() if k not in _INTERNAL_LINK_COLUMNS}
+
+
+def _load_linked_rows(db, doctype: str, names, *, baseline_fields: tuple[str, ...] = ()) -> dict[str, dict]:
+    """Batch-load linked records for PDF rendering, respecting read permissions and hidden fields.
+
+    When the current principal may read `doctype`, loads all non-internal columns
+    (redacting hidden fields) so any new core or plugin column is automatically
+    available in PDF templates. If `doctype` is not readable under a restricted
+    profile, falls back to `baseline_fields` (if any) so standard letterhead/party
+    printing still works without leaking extra data.
+    """
+    from lambda_erp import permissions
+    keys = sorted({str(n) for n in names if n})
+    if not keys or not db._get_table_columns(doctype):
+        return {}
+    placeholders = ", ".join("?" for _ in keys)
+    if permissions.can(doctype, "read"):
+        rows = db.sql(f'SELECT * FROM "{doctype}" WHERE name IN ({placeholders})', keys)
+        return {row["name"]: _clean_linked_record(doctype, row) for row in rows}
+    if not baseline_fields:
+        return {}
+    cols = [c for c in ("name", *baseline_fields) if c in db._get_table_columns(doctype)]
+    if "name" not in cols:
+        return {}
+    col_sql = ", ".join(f'"{c}"' for c in cols)
+    rows = db.sql(f'SELECT {col_sql} FROM "{doctype}" WHERE name IN ({placeholders})', keys)
+    return {row["name"]: _clean_linked_record(doctype, row) for row in rows}
+
+
+def _load_batch_rows(db, pairs: set[tuple[str, str]]) -> dict[tuple[str, str], dict]:
+    """Batch-load `Batch` master rows keyed by `(item_code, batch_no)`."""
+    from lambda_erp import permissions
+    if not pairs or not permissions.can("Batch", "read") or not db._get_table_columns("Batch"):
+        return {}
+    item_codes = sorted({code for code, _ in pairs if code})
+    if not item_codes:
+        return {}
+    placeholders = ", ".join("?" for _ in item_codes)
+    rows = db.sql(f'SELECT * FROM "Batch" WHERE item_code IN ({placeholders})', item_codes)
+    out: dict[tuple[str, str], dict] = {}
+    for row in rows:
+        key = (row.get("item_code") or "", row.get("batch_no") or "")
+        if key in pairs:
+            out[key] = _clean_linked_record("Batch", row)
+    return out
+
+
+def _load_delivery_note_items(db, names: set[str]) -> dict[str, dict]:
+    """Batch-load upstream `Delivery Note Item` rows (for invoices linked via `dn_detail`)."""
+    from lambda_erp import permissions
+    keys = sorted({str(n) for n in names if n})
+    if not keys or not permissions.can("Delivery Note", "read") or not db._get_table_columns("Delivery Note Item"):
+        return {}
+    hidden = permissions.hidden_fields("Delivery Note", "items") | _INTERNAL_LINK_COLUMNS | {"parent"}
+    placeholders = ", ".join("?" for _ in keys)
+    rows = db.sql(f'SELECT * FROM "Delivery Note Item" WHERE name IN ({placeholders})', keys)
+    return {
+        row["name"]: {k: v for k, v in _get_dict(row).items() if k not in hidden}
+        for row in rows
+    }
+
+
+def extra_pdf_links(doctype: str) -> tuple[dict[str, str], dict[str, str]]:
+    """Return `(header_links, item_links)` discovered from the Document class's LINK_FIELDS.
+
+    Each maps `<field_name> -> <target_doctype>`, excluding links that already have
+    dedicated context variables (`party_info`, `company_info`, `item.item`,
+    `item.warehouse_info`) and internal accounting/user references.
+    """
+    from api.services import DOCUMENT_CLASSES
+    cls = DOCUMENT_CLASSES.get(doctype)
+    if cls is None:
+        return {}, {}
+    header_links = {
+        field: target
+        for field, target in (getattr(cls, "LINK_FIELDS", None) or {}).items()
+        if field not in _DEDICATED_HEADER_LINKS and target not in _SKIP_AUTO_LINK_TARGETS
+    }
+    item_links = {
+        field: target
+        for field, target in ((getattr(cls, "CHILD_LINK_FIELDS", None) or {}).get("items") or {}).items()
+        if field not in _DEDICATED_ITEM_LINKS and target not in _SKIP_AUTO_LINK_TARGETS
+    }
+    return header_links, item_links
+
+
+def _enrich_items(db, doctype: str, items: list[dict]) -> None:
+    """Attach permission-filtered linked records (`item`, `batch`, `warehouse_info`,
+    `delivery_note_item`, and any extra CHILD_LINK_FIELDS) onto every line item."""
+    if not items:
+        return
+
+    # Upstream Delivery Note Item rows (e.g. Sales Invoice lines billed from a Delivery Note).
+    dn_detail_ids = {item.get("dn_detail") for item in items if item.get("dn_detail")}
+    dn_items = _load_delivery_note_items(db, dn_detail_ids) if dn_detail_ids else {}
+
+    # Item master rows.
+    item_codes = {item.get("item_code") for item in items if item.get("item_code")}
+    item_masters = _load_linked_rows(db, "Item", item_codes, baseline_fields=("item_name",))
+
+    # Warehouse master rows.
+    warehouses = {item.get("warehouse") for item in items if item.get("warehouse")}
+    warehouse_masters = _load_linked_rows(db, "Warehouse", warehouses, baseline_fields=("warehouse_name",))
+
+    # Batch master rows (using the line's batch_no, or the linked Delivery Note Item's batch_no).
+    batch_pairs: set[tuple[str, str]] = set()
+    for item in items:
+        code = item.get("item_code")
+        dn_row = dn_items.get(item.get("dn_detail") or "", {})
+        batch_no = item.get("batch_no") or dn_row.get("batch_no")
+        if code and batch_no:
+            batch_pairs.add((code, batch_no))
+    batch_masters = _load_batch_rows(db, batch_pairs)
+
+    # Extra CHILD_LINK_FIELDS declared on the document class (core or plugin).
+    _, extra_item_links = extra_pdf_links(doctype)
+    extra_loaded = {
+        field: _load_linked_rows(db, target, {item.get(field) for item in items if item.get(field)})
+        for field, target in extra_item_links.items()
+    }
+
+    for item in items:
+        code = item.get("item_code") or ""
+        dn_row = dn_items.get(item.get("dn_detail") or "", {})
+        item["delivery_note_item"] = dn_row
+
+        # Propagate batch_no / serial_no from linked Delivery Note Item when the invoice line omits them.
+        if not item.get("batch_no") and dn_row.get("batch_no"):
+            item["batch_no"] = dn_row["batch_no"]
+        if not item.get("serial_no") and dn_row.get("serial_no"):
+            item["serial_no"] = dn_row["serial_no"]
+
+        master = item_masters.get(code, {})
+        item["item"] = master
+        if code and not item.get("item_name") and master.get("item_name"):
+            item["item_name"] = master["item_name"]
+
+        wh_code = item.get("warehouse") or ""
+        wh = warehouse_masters.get(wh_code, {})
+        item["warehouse_info"] = wh
+        if wh_code and (doctype in SHOW_WAREHOUSE or wh):
+            item["warehouse_name"] = wh.get("warehouse_name") or wh_code
+
+        batch_no = item.get("batch_no") or ""
+        batch = batch_masters.get((code, batch_no), {}) if (code and batch_no) else {}
+        item["batch"] = batch
+        if batch.get("expiry_date") and not item.get("expiry_date"):
+            item["expiry_date"] = str(batch["expiry_date"])[:10]
+
+        for field, rows_by_name in extra_loaded.items():
+            item[f"{field}_info"] = rows_by_name.get(item.get(field) or "", {})
 
 
 @dataclass(frozen=True)
@@ -257,36 +426,30 @@ def _render_commercial_pdf(doctype, name, doc, contract, layout=None, blocked=No
         else:
             title = f"{title} (Return)"
 
-    # Party info
+    # Party info — full redacted master row so any new column is automatically available.
     party_name = doc.get(party_name_field or "", "") or doc.get(party_field or "", "")
     party_info = {}
     if party_field and party_doctype and doc.get(party_field):
-        fields = ["email", "phone", "address", "city", "zip_code", "country", "tax_id"]
-        if party_name_field:
-            fields = [party_name_field, *fields]
-        row = db.get_value(party_doctype, doc[party_field], fields)
-        if row:
-            party_info = _get_dict(row)
-            # Show the party's CURRENT name from the master, so a later
-            # correction (e.g. fixing a typo) appears on the PDF — consistent
-            # with the address fields, which are already looked up live. The
-            # name stored on the document is only a fallback for when the
-            # master record no longer exists.
-            live_name = party_info.get(party_name_field) if party_name_field else None
-            if live_name:
-                party_name = live_name
+        baseline = (party_name_field, *_PARTY_BASELINE_FIELDS) if party_name_field else _PARTY_BASELINE_FIELDS
+        party_info = _load_linked_rows(db, party_doctype, {doc[party_field]}, baseline_fields=baseline).get(doc[party_field], {})
+        # Show the party's CURRENT name from the master, so a later
+        # correction (e.g. fixing a typo) appears on the PDF — consistent
+        # with the address fields, which are already looked up live. The
+        # name stored on the document is only a fallback for when the
+        # master record no longer exists.
+        live_name = party_info.get(party_name_field) if party_name_field else None
+        if live_name:
+            party_name = live_name
 
-    # Company info
+    # Company info — full redacted master row.
     company_id = doc.get("company", "")
     company_name = company_id  # fallback to the id if the master is gone
-    company_info = {}
-    if company_id:
-        row = db.get_value("Company", company_id,
-                           ["company_name", "email", "phone", "address", "city", "zip_code", "country", "tax_id", "iban"])
-        if row:
-            company_info = _get_dict(row)
-            # Show the company's CURRENT display name from the master.
-            company_name = company_info.get("company_name") or company_id
+    company_info = (
+        _load_linked_rows(db, "Company", {company_id}, baseline_fields=_COMPANY_BASELINE_FIELDS).get(company_id, {})
+        if company_id else {}
+    )
+    if company_info:
+        company_name = company_info.get("company_name") or company_id
 
     # Currency
     currency = doc["currency"]
@@ -314,22 +477,21 @@ def _render_commercial_pdf(doctype, name, doc, contract, layout=None, blocked=No
     if doc.get("status"):
         meta_fields.append({"label": "Status", "value": doc["status"]})
 
-    # Items — print the name written on each line. A line may carry its own
-    # wording under a generic article (e.g. one project service with a
-    # "Phase 1: …" line per step), so the Item master's name is only a
-    # fallback for a line that has none.
+    # Items — enrich with linked Item, Batch (including expiry_date), Warehouse,
+    # upstream Delivery Note Item, and any extra CHILD_LINK_FIELDS.
     items = doc.get("items", [])
-    for item in items:
-        code = item.get("item_code")
-        if code and not item.get("item_name"):
-            master_item_name = db.get_value("Item", code, "item_name")
-            if master_item_name:
-                item["item_name"] = master_item_name
+    _enrich_items(db, doctype, items)
     add_line_deductions(items)
-    if doctype in SHOW_WAREHOUSE:
-        for item in items:
-            if item.get("warehouse"):
-                item["warehouse_name"] = db.get_value("Warehouse", item["warehouse"], "warehouse_name") or item["warehouse"]
+
+    # Extra header LINK_FIELDS declared on the document class (core or plugin).
+    header_links, _ = extra_pdf_links(doctype)
+    extra_header_context = {
+        f"{field}_info": (
+            _load_linked_rows(db, target, {doc[field]}).get(doc[field], {})
+            if doc.get(field) else {}
+        )
+        for field, target in header_links.items()
+    }
 
     taxes = doc.get("taxes", [])
 
@@ -397,6 +559,7 @@ def _render_commercial_pdf(doctype, name, doc, contract, layout=None, blocked=No
         # true when any line is recurring OR the notes carry a `>>` price line.
         recurring_summary=recurring_summary,
         show_frequency=show_frequency,
+        **extra_header_context,
     )
 
     # Deployment plugins may augment the context (e.g. a Swiss QR-bill image for
@@ -435,28 +598,21 @@ def _render_proposal_pdf(name, proposal, contract, layout=None, blocked=None):
     party_name = proposal.get("customer_name") or proposal.get("customer") or ""
     party_info = {}
     if proposal.get("customer"):
-        row = db.get_value(
-            "Customer", proposal["customer"],
-            ["customer_name", "email", "phone", "address", "city", "zip_code",
-             "country", "tax_id", "contact_person", "contact_email", "contact_phone"],
-        )
-        if row:
-            party_info = _get_dict(row)
-            party_name = party_info.get("customer_name") or party_name
+        party_info = _load_linked_rows(
+            db, "Customer", {proposal["customer"]},
+            baseline_fields=("customer_name", *_PARTY_BASELINE_FIELDS, "contact_person", "contact_email", "contact_phone"),
+        ).get(proposal["customer"], {})
+        party_name = party_info.get("customer_name") or party_name
 
     # Company / letterhead.
     company_id = proposal.get("company", "") or ""
     company_name = company_id
-    company_info = {}
-    if company_id:
-        row = db.get_value(
-            "Company", company_id,
-            ["company_name", "email", "phone", "address", "city", "zip_code",
-             "country", "tax_id", "iban"],
-        )
-        if row:
-            company_info = _get_dict(row)
-            company_name = company_info.get("company_name") or company_id
+    company_info = (
+        _load_linked_rows(db, "Company", {company_id}, baseline_fields=_COMPANY_BASELINE_FIELDS).get(company_id, {})
+        if company_id else {}
+    )
+    if company_info:
+        company_name = company_info.get("company_name") or company_id
 
     # Build the lettered positions from the referenced quotations (idx order).
     positions = []
@@ -474,14 +630,7 @@ def _render_proposal_pdf(name, proposal, contract, layout=None, blocked=None):
         contract['tokens'].extend(quote_contract['tokens'])
         contract['warnings'].extend(quote_contract['warnings'])
         items = quote.get("items", []) or []
-        # The line's own name wins; the master's only fills an empty one,
-        # consistent with the single-document path.
-        for item in items:
-            code = item.get("item_code")
-            if code and not item.get("item_name"):
-                live = db.get_value("Item", code, "item_name")
-                if live:
-                    item["item_name"] = live
+        _enrich_items(db, "Quotation", items)
         add_line_deductions(items)
         default_title = items[0].get("item_name") if items else qname
         positions.append({
@@ -537,18 +686,29 @@ def _render_reservation_pdf(name, doc, contract, layout=None, blocked=None):
     """A reservation confirmation for the customer (or supplier) it is for."""
     db = get_db()
     company_id = doc.get("company") or ""
-    company_info = _get_dict(db.get_value(
-        "Company", company_id, ["company_name", "email", "phone", "address", "city", "zip_code", "country",
-                                "tax_id", "iban"])) if company_id else {}
+    company_info = (
+        _load_linked_rows(db, "Company", {company_id}, baseline_fields=_COMPANY_BASELINE_FIELDS).get(company_id, {})
+        if company_id else {}
+    )
     party_type, party = doc.get("party_type"), doc.get("party")
     party_info = {}
     if party_type in ("Customer", "Supplier") and party:
         name_field = "customer_name" if party_type == "Customer" else "supplier_name"
-        party_info = _get_dict(db.get_value(party_type, party, [name_field, "email", "phone", "address", "city",
-                                                                  "zip_code", "country", "tax_id"]))
-    asset = _get_dict(db.get_value("Asset", doc["asset"], ["asset_name", "asset_tag"])) if doc.get("asset") else {}
-    item_name = db.get_value("Item", doc["item_code"], "item_name") if doc.get("item_code") else None
-    warehouse_name = db.get_value("Warehouse", doc["warehouse"], "warehouse_name") if doc.get("warehouse") else None
+        party_info = _load_linked_rows(
+            db, party_type, {party}, baseline_fields=(name_field, *_PARTY_BASELINE_FIELDS),
+        ).get(party, {})
+    asset = (
+        _load_linked_rows(db, "Asset", {doc["asset"]}, baseline_fields=("asset_name", "asset_tag")).get(doc["asset"], {})
+        if doc.get("asset") else {}
+    )
+    item_info = (
+        _load_linked_rows(db, "Item", {doc["item_code"]}, baseline_fields=("item_name",)).get(doc["item_code"], {})
+        if doc.get("item_code") else {}
+    )
+    warehouse_info = (
+        _load_linked_rows(db, "Warehouse", {doc["warehouse"]}, baseline_fields=("warehouse_name",)).get(doc["warehouse"], {})
+        if doc.get("warehouse") else {}
+    )
 
     def stamp(value):
         from datetime import datetime
@@ -569,10 +729,13 @@ def _render_reservation_pdf(name, doc, contract, layout=None, blocked=None):
         party_label=party_type or "",
         party_name=contract["party_name"] or "",
         party_info=party_info,
-        item_name=item_name or doc.get("item_code") or "",
+        item_info=item_info,
+        item_name=item_info.get("item_name") or doc.get("item_code") or "",
+        asset_info=asset,
         asset_name=asset.get("asset_name") or doc.get("asset") or "",
         asset_tag=asset.get("asset_tag") or "",
-        warehouse_name=warehouse_name or doc.get("warehouse") or "",
+        warehouse_info=warehouse_info,
+        warehouse_name=warehouse_info.get("warehouse_name") or doc.get("warehouse") or "",
         period_from=stamp(doc.get("from_datetime")),
         period_to=stamp(doc.get("to_datetime")),
         qty=doc.get("qty"),

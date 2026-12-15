@@ -739,12 +739,103 @@ Renderer notes (WeasyPrint):
 Look at the result with view_pdf_pages after each change."""
 
 
+_SCHEMA_INTERNAL = frozenset({"creation", "modified", "discarded", "parent", "pdf_template", "pdf_template_version"})
+
+
+def _schema_fields(table: str, *, perm_doctype: str | None = None, child: str | None = None,
+                   extra: tuple[str, ...] = ()) -> list[str]:
+    from lambda_erp import permissions
+    db = get_db()
+    if perm_doctype and not permissions.can(perm_doctype, "read"):
+        return []
+    cols = db._get_table_columns(table)
+    if not cols:
+        return []
+    hidden = permissions.hidden_fields(perm_doctype, child) if perm_doctype else frozenset()
+    visible = {c for c in cols if c not in _SCHEMA_INTERNAL and c not in hidden}
+    visible.update(extra)
+    return sorted(visible)
+
+
+def _live_schema_block(doctype: str) -> str:
+    """Introspect the live DB schema and auto-hydrated linked records for `doctype`.
+
+    Any new column added to the document, its line table, or linked masters
+    (Batch, Item, Customer, Supplier, Company, Warehouse, or extra LINK_FIELDS)
+    by core or a plugin appears here automatically.
+    """
+    from api.pdf import DOC_CONFIG, extra_pdf_links
+    try:
+        db = get_db()
+        if not db._get_table_columns(doctype):
+            return ""
+    except Exception:
+        return ""
+
+    lines = [
+        "\nLive fields available right now (auto-discovered from the database, including plugin columns; "
+        "missing linked records are empty dicts `{}` so `item.batch.expiry_date` is safe even without a batch):"
+    ]
+
+    def add(label: str, fields: list[str]) -> None:
+        if fields:
+            lines.append(f"- {label}: {', '.join(fields)}")
+
+    doc_fields = _schema_fields(doctype, perm_doctype=doctype)
+    add("doc" if doctype != "Proposal" else "doc / proposal", doc_fields)
+
+    if doctype == "Proposal":
+        add("party_info (Customer)", _schema_fields("Customer", perm_doctype="Customer"))
+        add("company_info (Company)", _schema_fields("Company", perm_doctype="Company"))
+        add("positions[].items[]", _schema_fields("Quotation Item", perm_doctype="Quotation", child="items"))
+        add("positions[].items[].item (Item)", _schema_fields("Item", perm_doctype="Item"))
+        add("positions[].items[].warehouse_info (Warehouse)", _schema_fields("Warehouse", perm_doctype="Warehouse"))
+    elif doctype == "Reservation":
+        add("company_info (Company)", _schema_fields("Company", perm_doctype="Company"))
+        add("party_info (Customer)", _schema_fields("Customer", perm_doctype="Customer"))
+        add("item_info (Item)", _schema_fields("Item", perm_doctype="Item"))
+        add("asset_info (Asset)", _schema_fields("Asset", perm_doctype="Asset"))
+        add("warehouse_info (Warehouse)", _schema_fields("Warehouse", perm_doctype="Warehouse"))
+    else:
+        cfg = DOC_CONFIG.get(doctype)
+        party_doctype = cfg[3] if cfg else None
+        if party_doctype:
+            add(f"party_info ({party_doctype})", _schema_fields(party_doctype, perm_doctype=party_doctype))
+        add("company_info (Company)", _schema_fields("Company", perm_doctype="Company"))
+
+        header_links, item_links = extra_pdf_links(doctype)
+        for field, target in sorted(header_links.items()):
+            add(f"{field}_info ({target})", _schema_fields(target, perm_doctype=target))
+
+        item_table = f"{doctype} Item"
+        item_cols = db._get_table_columns(item_table)
+        if item_cols:
+            has_batch_path = "batch_no" in item_cols or "dn_detail" in item_cols
+            computed = ("warehouse_name",) + (("expiry_date",) if has_batch_path else ())
+            add("items[]", _schema_fields(item_table, perm_doctype=doctype, child="items", extra=computed))
+            add("items[].item (Item)", _schema_fields("Item", perm_doctype="Item"))
+            if has_batch_path:
+                add("items[].batch (Batch)", _schema_fields("Batch", perm_doctype="Batch"))
+            add("items[].warehouse_info (Warehouse)", _schema_fields("Warehouse", perm_doctype="Warehouse"))
+            if "dn_detail" in item_cols:
+                add("items[].delivery_note_item (Delivery Note Item)",
+                    _schema_fields("Delivery Note Item", perm_doctype="Delivery Note", child="items"))
+            for field, target in sorted(item_links.items()):
+                add(f"items[].{field}_info ({target})", _schema_fields(target, perm_doctype=target))
+
+    plugin_vars = sorted(_REQUIRED_VARIABLES.get(doctype, {}).keys())
+    if plugin_vars:
+        lines.append(f"- plugin context variables: {', '.join(plugin_vars)}")
+
+    return "\n".join(lines) + "\n"
+
+
 def context_reference(doctype: str = "Quotation") -> str:
     from api.pdf_fonts import fonts_line
     body = _REFERENCES.get(doctype) or _REFERENCES["commercial"]
     body = body.replace("<<PARTY>>", _PARTY_VARIABLES).replace("<<TEXTS>>", _TEXT_VARIABLES if texts_for(doctype) else "")
     head = _REFERENCE_HEAD.replace("<<DOCTYPE>>", doctype).replace("<<FILE>>", standard_file(doctype))
-    return head + body + _REFERENCE_TAIL.replace("<<FONTS>>", fonts_line())
+    return head + body + _live_schema_block(doctype) + _REFERENCE_TAIL.replace("<<FONTS>>", fonts_line())
 
 
 def get_pdf_template(args, user=None):
