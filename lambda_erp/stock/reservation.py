@@ -84,11 +84,13 @@ def availability_rows(item_code=None, warehouse=None, item_prefix=None, on_date=
     rows = db.sql(
         'SELECT d.item_code, d.warehouse, SUM(d.actual_qty) AS physical, '
         'SUM(CASE WHEN COALESCE(b.blocked, 0) = 1 OR (b.expiry_date IS NOT NULL AND b.expiry_date < ?) '
-        'THEN d.actual_qty ELSE 0 END) AS blocked '
+        'THEN d.actual_qty ELSE 0 END) AS blocked, '
+        'SUM(CASE WHEN COALESCE(b.blocked, 0) = 0 AND b.expiry_date IS NOT NULL AND b.expiry_date < ? '
+        'THEN d.actual_qty ELSE 0 END) AS expired '
         'FROM "Stock Balance Detail" d '
         'LEFT JOIN "Batch" b ON b.item_code = d.item_code AND b.batch_no = d.batch_no '
         f'WHERE {" AND ".join(where)} GROUP BY d.item_code, d.warehouse ORDER BY d.item_code, d.warehouse',
-        [today, *params])
+        [today, today, *params])
     reserved = {}
     r_where, r_params = "", []
     for column, value in (("r.item_code", item_code), ("r.warehouse", warehouse)):
@@ -100,10 +102,10 @@ def availability_rows(item_code=None, warehouse=None, item_prefix=None, on_date=
         reserved[(row["item_code"], row["warehouse"])] = flt(row["qty"])
     result = []
     for row in rows:
-        physical, blocked = flt(row["physical"]), flt(row["blocked"])
+        physical, blocked, expired = flt(row["physical"]), flt(row["blocked"]), flt(row["expired"])
         held = reserved.get((row["item_code"], row["warehouse"]), 0)
         result.append(_dict(item_code=row["item_code"], warehouse=row["warehouse"], physical_qty=physical,
-                            blocked_qty=blocked, reserved_qty=held,
+                            blocked_qty=blocked, expired_qty=expired, reserved_qty=held,
                             available_qty=max(0.0, physical - blocked - held)))
     return result
 
@@ -113,7 +115,7 @@ def stock_buckets(item_code, warehouse, on_date=None):
     if rows:
         return rows[0]
     return _dict(item_code=item_code, warehouse=warehouse, physical_qty=0.0, blocked_qty=0.0,
-                 reserved_qty=0.0, available_qty=0.0)
+                 expired_qty=0.0, reserved_qty=0.0, available_qty=0.0)
 
 
 def open_reserved(item_code, warehouse, *, exclude=None, exclude_order_item=None):
@@ -563,10 +565,16 @@ def validate_sellable(doc):
     """A sale may not ship a blocked or expired batch, and needs an explicit
     exception (the line's shelf_life_exception) for a batch with less than
     the required shelf life left. Returns and stock entries are not sales:
-    expired goods can still be moved, returned or disposed of."""
+    expired goods can still be moved, returned or disposed of.
+
+    Invoicing consumption out of a consignment warehouse (Consignment
+    Withdrawal or a stock-updating Sales Invoice from a consignment warehouse)
+    still refuses explicitly blocked batches, but allows expired or short-dated
+    batches — customers often report usage weeks after consumption, by which
+    time the batch may have passed its expiry date."""
     if flt(doc.get("is_return")):
         return
-    from lambda_erp.stock.stock_ledger import get_batch
+    from lambda_erp.stock.consignment import consignment_customer
 
     db = get_db()
     on_date = max(_today(doc.get("posting_date")), _today())
@@ -583,6 +591,8 @@ def validate_sellable(doc):
         if state == "blocked":
             reason = f" ({batch['blocked_reason']})" if batch.get("blocked_reason") else ""
             raise ValidationError(f"{prefix} is blocked{reason} and cannot be sold")
+        if doc.DOCTYPE == "Sales Invoice" and consignment_customer(row.get("warehouse")):
+            continue
         if state == "expired":
             raise ValidationError(f"{prefix} expired on {str(batch['expiry_date'])[:10]} and cannot be sold")
         required = required_shelf_life(row["item_code"], doc.get("customer"))

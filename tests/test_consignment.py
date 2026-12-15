@@ -235,6 +235,49 @@ class Consignment(unittest.TestCase):
                                            'items': [{'item_code': 'B', 'qty': 1, 'batch_no': 'LOT-2'}]})
         self.assertEqual([(r['batch_no'], r['qty']) for r in part['items']], [('LOT-2', 1.0)])
 
+    def test_expired_consignment_stock_can_still_be_invoiced(self):
+        from lambda_erp.stock.reservation import stock_buckets
+
+        # Stock LOT-1 (future expiry) into CONSI-H, then expire it (simulating a late customer report).
+        self.stocked()
+        batch_name = self.db.get_value('Batch', {'item_code': 'B', 'batch_no': 'LOT-1'}, 'name')
+        self.db.set_value('Batch', batch_name, {'expiry_date': '2020-01-01'})
+        self.db.set_value('Item', 'B', {'min_shelf_life_days': 180})
+        self.db.commit()
+
+        buckets = stock_buckets('B', 'CONSI-H')
+        self.assertEqual(buckets.expired_qty, 4.0)
+        self.assertEqual(buckets.blocked_qty, 4.0)
+
+        # Consignment Withdrawal bills expired stock cleanly even when min_shelf_life_days is set.
+        got = self.withdraw([{'item_code': 'B', 'qty': 2, 'batch_no': 'LOT-1'}],
+                            external_source='hospital-orders', external_reference='ENT-EXP-1')
+        self.assertEqual(got['status'], 'Billed')
+        self.assertEqual(self.db.get_value('Sales Invoice', got['sales_invoice'], 'docstatus'), 1)
+        self.assertEqual(self.qty('CONSI-H', 'LOT-1'), 2)
+
+        # Direct stock-updating Sales Invoice out of the consignment warehouse also succeeds for expired stock.
+        si = self.post('sales-invoice', {
+            'company': 'Test Co', 'customer': 'H', 'update_stock': 1, 'posting_date': '2026-11-12',
+            'items': [{'item_code': 'B', 'qty': 1, 'rate': 200, 'warehouse': 'CONSI-H', 'batch_no': 'LOT-1'}],
+        })
+        self.assertEqual(si['docstatus'], 1)
+        self.assertEqual(self.qty('CONSI-H', 'LOT-1'), 1)
+
+        # An explicitly blocked (quarantined) batch in consignment is still refused.
+        self.db.set_value('Batch', batch_name, {'blocked': 1, 'blocked_reason': 'Recall'})
+        self.db.commit()
+        with self.assertRaisesRegex(ValidationError, 'is blocked .* and cannot be sold'):
+            self.withdraw([{'item_code': 'B', 'qty': 1, 'batch_no': 'LOT-1'}])
+
+        # Own-warehouse sales of an expired batch remain strictly refused.
+        self.receive('LOT-OWN-EXP', 2, '2020-01-01')
+        with self.assertRaisesRegex(ValidationError, 'expired on 2020-01-01 and cannot be sold'):
+            self.post('sales-invoice', {
+                'company': 'Test Co', 'customer': 'H', 'update_stock': 1, 'posting_date': '2026-11-12',
+                'items': [{'item_code': 'B', 'qty': 1, 'rate': 200, 'warehouse': 'MAIN', 'batch_no': 'LOT-OWN-EXP'}],
+            })
+
 
 if __name__ == '__main__':
     unittest.main()
