@@ -914,7 +914,7 @@ export const api = {
     request<{ id: string; deleted: boolean }>(
       `/auth/api-keys/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
-  getDemoSpend: () =>
+  getDemoSpend: (params?: { from_ts?: number; to_ts?: number; from_date?: string; to_date?: string }) =>
     request<{
       caps: { global_hourly_usd: number; per_ip_hourly_usd: number };
       windows: Record<
@@ -937,11 +937,31 @@ export const api = {
           >;
         }
       >;
+      custom?: {
+        total_usd: number;
+        demo_usd: number;
+        prompt_tokens: number;
+        completion_tokens: number;
+        call_count: number;
+        unique_ips: number;
+        start_ts: number;
+        end_ts: number;
+        hours: number;
+        by_provider: Record<
+          string,
+          {
+            cost_usd: number;
+            call_count: number;
+            prompt_tokens: number;
+            completion_tokens: number;
+          }
+        >;
+      };
       top_ips_24h: Array<{
         ip: string;
         role: string | null;
         cost_usd: number;
         call_count: number;
       }>;
-    }>("/admin/demo-spend"),
+    }>(`/admin/demo-spend${qs(params)}`),
 };

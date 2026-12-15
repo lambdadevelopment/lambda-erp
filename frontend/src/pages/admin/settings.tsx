@@ -13,16 +13,39 @@ import { AppConnectionSetup } from "@/components/settings/app-connection-setup";
 import { MailSettingsCard } from "@/components/settings/mail-settings";
 import { LanguageSelect } from "@/components/ui/language-select";
 
-// Map window keys (as returned by /admin/demo-spend) to seconds so we can
+// Map window keys (as returned by /admin/demo-spend) to hours so we can
 // normalize spend to $/hour for cross-window comparison.
-const DEMO_SPEND_WINDOWS: Array<{ value: string; label: string; hours: number }> = [
+const DEMO_SPEND_WINDOWS: Array<{ value: string; label: string; hours?: number }> = [
   { value: "1h", label: "Last 1 hour", hours: 1 },
   { value: "2h", label: "Last 2 hours", hours: 2 },
   { value: "4h", label: "Last 4 hours", hours: 4 },
   { value: "12h", label: "Last 12 hours", hours: 12 },
   { value: "24h", label: "Last 24 hours", hours: 24 },
   { value: "7d", label: "Last 7 days", hours: 24 * 7 },
+  { value: "30d", label: "Last 30 days", hours: 24 * 30 },
+  { value: "this_month", label: "This month" },
+  { value: "last_month", label: "Last month" },
+  { value: "custom", label: "Custom range" },
 ];
+
+function toDateInputValue(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function localDateRangeToTimestamps(fromDate: string, toDate: string): { fromTs: number; toTs: number } | null {
+  const f = fromDate.split("-").map(Number);
+  const t = toDate.split("-").map(Number);
+  if (f.length !== 3 || t.length !== 3 || f.some(Number.isNaN) || t.some(Number.isNaN)) {
+    return null;
+  }
+  const start = new Date(f[0], f[1] - 1, f[2], 0, 0, 0, 0).getTime() / 1000;
+  const end = new Date(t[0], t[1] - 1, t[2], 23, 59, 59, 999).getTime() / 1000;
+  if (end <= start) return null;
+  return { fromTs: start, toTs: end };
+}
 
 function fmtUsd(v: number): string {
   if (v === 0) return "$0.00";
@@ -33,21 +56,63 @@ function fmtUsd(v: number): string {
 function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
   const { t } = useTranslation();
   const [windowKey, setWindowKey] = useState<string>("1h");
+  const [customFrom, setCustomFrom] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 7);
+    return toDateInputValue(d);
+  });
+  const [customTo, setCustomTo] = useState<string>(() => toDateInputValue(new Date()));
+
+  const isCustomMode =
+    windowKey === "this_month" || windowKey === "last_month" || windowKey === "custom";
+
+  const customRange = useMemo<{ fromTs: number; toTs: number; label: string } | null>(() => {
+    if (!isCustomMode) return null;
+    const now = new Date();
+    if (windowKey === "this_month") {
+      const start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0).getTime() / 1000;
+      // Round to the current minute so queryKey stays stable between renders.
+      const end = Math.ceil(now.getTime() / 60_000) * 60;
+      return { fromTs: start, toTs: Math.max(end, start + 60), label: "this month" };
+    }
+    if (windowKey === "last_month") {
+      const start = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0).getTime() / 1000;
+      const end = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999).getTime() / 1000;
+      return { fromTs: start, toTs: end, label: "last month" };
+    }
+    const parsed = localDateRangeToTimestamps(customFrom, customTo);
+    if (!parsed) return null;
+    return { ...parsed, label: `${customFrom} – ${customTo}` };
+  }, [isCustomMode, windowKey, customFrom, customTo]);
+
+  const invalidCustomRange = windowKey === "custom" && customRange === null;
+
   const { data, isLoading, isFetching, error, refetch, dataUpdatedAt } = useQuery({
-    queryKey: ["demo-spend"],
-    queryFn: () => api.getDemoSpend(),
+    queryKey: ["demo-spend", customRange?.fromTs ?? null, customRange?.toTs ?? null],
+    queryFn: () =>
+      api.getDemoSpend(
+        customRange ? { from_ts: customRange.fromTs, to_ts: customRange.toTs } : undefined,
+      ),
+    enabled: !invalidCustomRange,
+    placeholderData: (prev) => prev,
     // Refresh once a minute — demo spend changes slowly; no need to poll harder.
     refetchInterval: 60_000,
   });
 
   const windowSpec = DEMO_SPEND_WINDOWS.find((w) => w.value === windowKey)!;
-  const window = data?.windows?.[windowKey];
+  const activeWindow = isCustomMode ? data?.custom : data?.windows?.[windowKey];
+  const activeHours = isCustomMode
+    ? Math.max(data?.custom?.hours ?? (customRange ? (customRange.toTs - customRange.fromTs) / 3600 : 1), 1 / 3600)
+    : (windowSpec.hours ?? 1);
+  const rangePhrase = customRange
+    ? (windowKey === "custom" ? `from ${customFrom} to ${customTo}` : `over ${customRange.label}`)
+    : `over ${windowSpec.label.toLowerCase()}`;
   const demoCap = data?.caps?.global_hourly_usd ?? 0;
   // Average hourly demo spend over the selected range. This is the number that
   // matters for the cap (which is defined as $/hr), so normalizing by window
   // length lets the admin compare any range against the same threshold.
-  const demoUsdPerHour = window ? window.demo_usd / windowSpec.hours : 0;
-  const totalUsdPerHour = window ? window.total_usd / windowSpec.hours : 0;
+  const demoUsdPerHour = activeWindow ? activeWindow.demo_usd / activeHours : 0;
+  const totalUsdPerHour = activeWindow ? activeWindow.total_usd / activeHours : 0;
   const capPct = demoCap > 0 ? Math.min(100, (demoUsdPerHour / demoCap) * 100) : 0;
   const capColor =
     capPct >= 90 ? "bg-red-500" : capPct >= 60 ? "bg-amber-500" : "bg-emerald-500";
@@ -67,7 +132,7 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
             </>
           )}
         </div>
-        <div className="flex items-end gap-2">
+        <div className="flex flex-wrap items-end gap-2">
           <div className="w-48">
             <Select
               label="Time range"
@@ -76,10 +141,30 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
               onChange={(e) => setWindowKey(e.target.value)}
             />
           </div>
+          {windowKey === "custom" && (
+            <>
+              <div className="w-40">
+                <Input
+                  label="From"
+                  type="date"
+                  value={customFrom}
+                  onChange={(e) => setCustomFrom(e.target.value)}
+                />
+              </div>
+              <div className="w-40">
+                <Input
+                  label="To"
+                  type="date"
+                  value={customTo}
+                  onChange={(e) => setCustomTo(e.target.value)}
+                />
+              </div>
+            </>
+          )}
           <button
             type="button"
             onClick={() => refetch()}
-            disabled={isFetching}
+            disabled={isFetching || invalidCustomRange}
             title={
               dataUpdatedAt
                 ? `Last updated ${new Date(dataUpdatedAt).toLocaleTimeString()}`
@@ -104,6 +189,11 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
         </div>
       </div>
 
+      {invalidCustomRange && (
+        <p className="mt-3 text-sm text-amber-700">
+          Select a valid date range where the end date is on or after the start date.
+        </p>
+      )}
       {isLoading && <p className="mt-4 text-sm text-gray-500">Loading spend data...</p>}
       {error && (
         <p className="mt-4 text-sm text-red-600">
@@ -111,7 +201,7 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
         </p>
       )}
 
-      {window && (
+      {!invalidCustomRange && activeWindow && (
         <div className="mt-5 space-y-5">
           {demoActive ? (
             /* Demo deployments: spend-against-cap is the number that matters. */
@@ -119,7 +209,7 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
               <div className="flex items-baseline justify-between">
                 <div>
                   <div className="text-xs font-medium uppercase tracking-wide text-gray-500">
-                    Demo spend (avg/hr over {windowSpec.label.toLowerCase()})
+                    Demo spend (avg/hr {rangePhrase})
                   </div>
                   <div className="mt-1 text-2xl font-semibold text-gray-900">
                     {fmtUsd(demoUsdPerHour)}
@@ -133,7 +223,7 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
                     Total (all roles)
                   </div>
                   <div className="mt-1 text-lg font-semibold text-gray-700">
-                    {fmtUsd(window.total_usd)}
+                    {fmtUsd(activeWindow.total_usd)}
                     <span className="ml-1 text-xs font-normal text-gray-500">
                       ({fmtUsd(totalUsdPerHour)}/hr)
                     </span>
@@ -152,12 +242,12 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
             /* Normal deployments: total LLM spend is the useful headline. */
             <div>
               <div className="text-xs font-medium uppercase tracking-wide text-gray-500">
-                Total spend (avg/hr over {windowSpec.label.toLowerCase()})
+                Total spend (avg/hr {rangePhrase})
               </div>
               <div className="mt-1 text-2xl font-semibold text-gray-900">
                 {fmtUsd(totalUsdPerHour)}
                 <span className="ml-2 text-sm font-normal text-gray-500">
-                  ({fmtUsd(window.total_usd)} over {windowSpec.label.toLowerCase()})
+                  ({fmtUsd(activeWindow.total_usd)} {rangePhrase})
                 </span>
               </div>
             </div>
@@ -166,20 +256,20 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
           {/* Stats grid */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {demoActive ? (
-              <Stat label="Demo spend" value={fmtUsd(window.demo_usd)} />
+              <Stat label="Demo spend" value={fmtUsd(activeWindow.demo_usd)} />
             ) : (
-              <Stat label="Cost" value={fmtUsd(window.total_usd)} />
+              <Stat label="Cost" value={fmtUsd(activeWindow.total_usd)} />
             )}
-            <Stat label="Calls" value={window.call_count.toLocaleString()} />
-            <Stat label="Unique IPs" value={window.unique_ips.toLocaleString()} />
+            <Stat label="Calls" value={activeWindow.call_count.toLocaleString()} />
+            <Stat label="Unique IPs" value={activeWindow.unique_ips.toLocaleString()} />
             <Stat
               label="Tokens (in/out)"
-              value={`${window.prompt_tokens.toLocaleString()} / ${window.completion_tokens.toLocaleString()}`}
+              value={`${activeWindow.prompt_tokens.toLocaleString()} / ${activeWindow.completion_tokens.toLocaleString()}`}
             />
           </div>
 
           {/* Provider breakdown */}
-          {Object.keys(window.by_provider).length > 0 && (
+          {Object.keys(activeWindow.by_provider).length > 0 && (
             <div>
               <div className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">
                 By provider
@@ -196,7 +286,7 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
-                    {Object.entries(window.by_provider).map(([provider, row]) => (
+                    {Object.entries(activeWindow.by_provider).map(([provider, row]) => (
                       <tr key={provider}>
                         <td className="px-3 py-2 font-medium text-gray-900">{provider}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{fmtUsd(row.cost_usd)}</td>
