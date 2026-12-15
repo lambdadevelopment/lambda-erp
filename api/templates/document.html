@@ -153,7 +153,7 @@
     <tr{% if item.discount_total %} class="has-deduction"{% endif %}>
       <td>{{ loop.index }}</td>
       <td style="font-weight: 600">{{ item.item_code or "" }}</td>
-      <td>{{ item.item_name or item.description or "" }}{% if item.frequency %}<br>{{ item.frequency }}{% endif %}</td>
+      <td>{{ item.item_name or item.description or "" }}{% if item.frequency %}<br>{{ item.frequency }}{% endif %}{% set _name = item.item_name or "" %}{% set _show_batch = item.batch_no and item.batch_no not in _name %}{% set _show_exp = item.expiry_date and item.expiry_date not in _name %}{% set _show_serial = item.serial_no and item.serial_no not in _name %}{% if _show_batch or _show_exp or _show_serial %}<br><span style="color: #555; font-size: 85%">{% if _show_batch %}Batch {{ item.batch_no }}{% endif %}{% if _show_exp %}{% if _show_batch %} &middot; {% endif %}Exp. {{ item.expiry_date }}{% endif %}{% if _show_serial %}{% if _show_batch or _show_exp %} &middot; {% endif %}Serial {{ item.serial_no }}{% endif %}</span>{% endif %}</td>
       {% if show_warehouse %}<td>{{ item.warehouse or "" }}</td>{% endif %}
       {# A line ordered in a further unit prints that unit and its price; the stock quantity below. #}
       <td class="num">{% if item.ordered_in_unit %}{{ "%g"|format(item.order_qty or 0) }} {{ item.order_uom }}<br><span style="color: #555; font-size: 85%">= {{ "%g"|format(item.qty or 0) }} {{ item.uom or "" }}</span>{% else %}{{ item.qty }}{% endif %}</td>

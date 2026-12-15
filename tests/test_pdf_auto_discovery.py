@@ -222,6 +222,42 @@ class PdfAutoDiscoveryTests(unittest.TestCase):
         self.assertIn("INVLOT LOT-2026-01", si_text)
         self.assertIn("INVEXP 2028-09-30", si_text)
 
+        # Built-in (standard) Delivery Note and Sales Invoice PDFs also print Batch + Exp. out of the box.
+        dn_std_resp = self.client.get(f"/api/documents/delivery-note/{dn['name']}/pdf")
+        self.assertEqual(dn_std_resp.status_code, 200, dn_std_resp.text[:300])
+        dn_std_text = " ".join(pdf_text(dn_std_resp.content).split())
+        self.assertIn("Batch LOT-2026-01", dn_std_text)
+        self.assertIn("Exp. 2028-09-30", dn_std_text)
+
+        si_std_resp = self.client.get(f"/api/documents/sales-invoice/{si['name']}/pdf")
+        self.assertEqual(si_std_resp.status_code, 200, si_std_resp.text[:300])
+        si_std_text = " ".join(pdf_text(si_std_resp.content).split())
+        self.assertIn("Batch LOT-2026-01", si_std_text)
+        self.assertIn("Exp. 2028-09-30", si_std_text)
+
+    def test_document_api_attaches_batch_expiry_and_round_trips_save(self):
+        dn, si = self._seed_batched_delivery_and_invoice()
+
+        # Loaded Delivery Note carries batch_expiry_date on its batched line (and omits it on unbatched).
+        r_dn = self.client.get(f"/api/documents/delivery-note/{dn['name']}")
+        self.assertEqual(r_dn.status_code, 200, r_dn.text)
+        dn_items = r_dn.json()["items"]
+        self.assertEqual(dn_items[0].get("batch_expiry_date"), "2028-09-30")
+        self.assertNotIn("batch_expiry_date", dn_items[1])
+
+        # Loaded Sales Invoice inherits batch_expiry_date from linked dn_detail -> Batch.
+        r_si = self.client.get(f"/api/documents/sales-invoice/{si['name']}")
+        self.assertEqual(r_si.status_code, 200, r_si.text)
+        loaded_si = r_si.json()
+        self.assertEqual(loaded_si["items"][0].get("batch_expiry_date"), "2028-09-30")
+        self.assertNotIn("batch_expiry_date", loaded_si["items"][1])
+
+        # Saving the draft Sales Invoice back from the form (with batch_expiry_date present) succeeds.
+        loaded_si["remarks"] = "Round-trip save with batch_expiry_date"
+        r_save = self.client.put(f"/api/documents/sales-invoice/{si['name']}", json=loaded_si)
+        self.assertEqual(r_save.status_code, 200, r_save.text)
+        self.assertEqual(r_save.json()["items"][0].get("batch_expiry_date"), "2028-09-30")
+
     def test_internal_columns_of_linked_records_are_neither_offered_nor_printed(self):
         from api.pdf import _INTERNAL_PDF_FIELDS, register_internal_pdf_fields
         dn, _ = self._seed_batched_delivery_and_invoice()

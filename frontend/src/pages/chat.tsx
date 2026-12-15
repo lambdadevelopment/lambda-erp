@@ -5,6 +5,7 @@ import { type ChatStep, StepList, StepsSummary, stepsFromMessages } from "@/comp
 import { api } from "@/api/client";
 import { usePageTitle } from "@/lib/use-page-title";
 import { type BackState, backStateHere, readBackState, sameOriginPath } from "@/lib/back-to";
+import { clearChatDraft, loadChatDraft, saveChatDraft } from "@/lib/chat-drafts";
 import { useTranslation } from "react-i18next";
 
 const MAX_ATTACHMENTS = 5;
@@ -108,7 +109,7 @@ export default function ChatPage() {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const demoRequested = searchParams.get("demo") === "1";
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(() => loadChatDraft(sessionId));
   const [demoError, setDemoError] = useState("");
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState("");
@@ -289,6 +290,25 @@ export default function ChatPage() {
     });
   }, [sessionId, loadingOlder, canLoadOlder, loadMoreHistory]);
 
+  const updateDraftInput = useCallback(
+    (next: string | ((prev: string) => string)) => {
+      setInput((prev) => {
+        const value = typeof next === "function" ? next(prev) : next;
+        saveChatDraft(sessionId, value);
+        return value;
+      });
+    },
+    [sessionId],
+  );
+
+  // Keep textarea height synced when a draft is restored, prefilled, or cleared.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = Math.min(Math.max(el.scrollHeight, 48), 120) + "px";
+  }, [input]);
+
   // Tracks the location.state object we've already consumed so the
   // StrictMode synthetic remount (and any later re-render with the same
   // state) doesn't double-apply or clobber the prefill.
@@ -307,10 +327,11 @@ export default function ChatPage() {
     if (navState?.prefillMessage && consumedNavStateRef.current !== navState) {
       consumedNavStateRef.current = navState;
       setInput(navState.prefillMessage);
+      saveChatDraft(sessionId, navState.prefillMessage);
       window.setTimeout(() => inputRef.current?.focus(), 50);
     } else if (!navState?.prefillMessage) {
       consumedNavStateRef.current = null;
-      setInput("");
+      setInput(demoRequested ? "" : loadChatDraft(sessionId));
     }
   }, [sessionId, demoRequested, location.state]);
 
@@ -546,6 +567,7 @@ export default function ChatPage() {
     }
     setAttachments([]);
     setAttachmentError("");
+    clearChatDraft(sessionId);
     setInput("");
   }
 
@@ -561,7 +583,7 @@ export default function ChatPage() {
   function appendTranscript(text: string) {
     const clean = text.trim();
     if (!clean) return;
-    setInput((prev) => (prev.trim() ? `${prev.trim()} ${clean}` : clean));
+    updateDraftInput((prev) => (prev.trim() ? `${prev.trim()} ${clean}` : clean));
     // Defer focus so the textarea has the new value when we resize it.
     window.setTimeout(() => {
       const el = inputRef.current;
@@ -704,7 +726,7 @@ export default function ChatPage() {
                   <button
                     key={suggestion}
                     onClick={() => {
-                      setInput(suggestion);
+                      updateDraftInput(suggestion);
                       inputRef.current?.focus();
                     }}
                     className="rounded-full bg-surface px-3 py-1.5 text-xs text-fg-muted ring-1 ring-line transition-all hover:bg-surface-subtle hover:text-fg hover:ring-brand/30"
@@ -810,7 +832,7 @@ export default function ChatPage() {
             <textarea
               ref={inputRef}
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => updateDraftInput(e.target.value)}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
               placeholder={

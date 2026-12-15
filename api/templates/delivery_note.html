@@ -156,7 +156,7 @@
     <tr>
       <td>{{ loop.index }}</td>
       <td style="font-weight: 600">{{ item.item_code or "" }}</td>
-      <td>{{ item.item_name or item.description or "" }}{% if item.item_name and item.description and item.description != item.item_name %}<br><span style="color: #555">{{ item.description }}</span>{% endif %}</td>
+      <td>{{ item.item_name or item.description or "" }}{% if item.item_name and item.description and item.description != item.item_name %}<br><span style="color: #555">{{ item.description }}</span>{% endif %}{% set _name = item.item_name or "" %}{% set _show_batch = item.batch_no and item.batch_no not in _name %}{% set _show_exp = item.expiry_date and item.expiry_date not in _name %}{% set _show_serial = item.serial_no and item.serial_no not in _name %}{% if _show_batch or _show_exp or _show_serial %}<br><span style="color: #555; font-size: 85%">{% if _show_batch %}Batch {{ item.batch_no }}{% endif %}{% if _show_exp %}{% if _show_batch %} &middot; {% endif %}Exp. {{ item.expiry_date }}{% endif %}{% if _show_serial %}{% if _show_batch or _show_exp %} &middot; {% endif %}Serial {{ item.serial_no }}{% endif %}</span>{% endif %}</td>
       <td>{{ item.warehouse_name or item.warehouse or "" }}</td>
       <td class="num">{{ "%g"|format(item.qty or 0) }}</td>
       <td>{{ item.uom or "" }}{% if item.order_uom and item.conversion_factor %}<br><span style="color: #555; font-size: 85%">= {{ "%g"|format(item.order_qty or 0) }} {{ item.order_uom }}</span>{% endif %}</td>

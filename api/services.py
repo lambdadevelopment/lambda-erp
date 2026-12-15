@@ -582,6 +582,66 @@ def document_field_metadata(doctype_slug: str) -> dict:
     }
 
 
+_RESPONSE_ONLY_CHILD_FIELDS = frozenset({"batch_expiry_date"})
+_BATCH_EXPIRY_DISPLAY_DOCTYPES = frozenset({"Delivery Note", "Sales Invoice", "POS Invoice", "Consignment Withdrawal"})
+
+
+def _attach_batch_expiry(doctype: str, result: dict) -> None:
+    """Attach read-only `batch_expiry_date` onto outgoing document item rows from the Batch master."""
+    if doctype not in _BATCH_EXPIRY_DISPLAY_DOCTYPES:
+        return
+    items = result.get("items")
+    if not items or not isinstance(items, list):
+        return
+    if not permissions.can("Batch", "read") or "expiry_date" in permissions.hidden_fields("Batch"):
+        return
+    db = get_db()
+    if not db._get_table_columns("Batch"):
+        return
+
+    # For Sales Invoices billed from a Delivery Note (non-stock-updating),
+    # fall back to the linked Delivery Note Item's batch_no when the invoice line omits it.
+    dn_batches: dict[str, str] = {}
+    dn_detail_ids = sorted({
+        str(row["dn_detail"]) for row in items
+        if row.get("dn_detail") and not row.get("batch_no")
+    })
+    if dn_detail_ids and permissions.can("Delivery Note", "read") and db._get_table_columns("Delivery Note Item"):
+        placeholders = ", ".join("?" for _ in dn_detail_ids)
+        dn_conds = permissions.record_conditions("Delivery Note")
+        dn_scope = (f' AND parent IN (SELECT name FROM "Delivery Note" WHERE {" AND ".join(dn_conds)})'
+                    if dn_conds else "")
+        for r in db.sql(f'SELECT name, batch_no FROM "Delivery Note Item" WHERE name IN ({placeholders}){dn_scope}', dn_detail_ids):
+            if r.get("batch_no"):
+                dn_batches[r["name"]] = r["batch_no"]
+
+    pairs: set[tuple[str, str]] = set()
+    for row in items:
+        code = row.get("item_code")
+        batch_no = row.get("batch_no") or dn_batches.get(row.get("dn_detail") or "")
+        if code and batch_no:
+            pairs.add((code, batch_no))
+    if not pairs:
+        return
+
+    item_codes = sorted({code for code, _ in pairs})
+    placeholders = ", ".join("?" for _ in item_codes)
+    batch_conds = permissions.record_conditions("Batch")
+    batch_scope = f' AND ({" AND ".join(batch_conds)})' if batch_conds else ""
+    expiry_by_pair: dict[tuple[str, str], str] = {}
+    for b in db.sql(f'SELECT item_code, batch_no, expiry_date FROM "Batch" WHERE item_code IN ({placeholders}){batch_scope}', item_codes):
+        key = (b.get("item_code") or "", b.get("batch_no") or "")
+        if key in pairs and b.get("expiry_date"):
+            expiry_by_pair[key] = str(b["expiry_date"])[:10]
+
+    for row in items:
+        code = row.get("item_code") or ""
+        batch_no = row.get("batch_no") or dn_batches.get(row.get("dn_detail") or "") or ""
+        expiry = expiry_by_pair.get((code, batch_no))
+        if expiry:
+            row["batch_expiry_date"] = expiry
+
+
 def _validate_document_input(doctype, cls, data):
     from lambda_erp.exceptions import ValidationError
     if not isinstance(data, dict):
@@ -599,13 +659,20 @@ def _validate_document_input(doctype, cls, data):
         rows = data[key]
         if not isinstance(rows, list):
             raise ValidationError(f"{doctype}: {key} must be an array")
-        allowed_child = db._get_table_columns(table) | set(cls.CHILD_INPUT_FIELDS.get(key, ()))
+        table_cols = db._get_table_columns(table)
+        allowed_child = table_cols | set(cls.CHILD_INPUT_FIELDS.get(key, ()))
+        strip_fields = _RESPONSE_ONLY_CHILD_FIELDS - table_cols
+        cleaned_rows = []
         for idx, row in enumerate(rows, 1):
             if not isinstance(row, dict):
                 raise ValidationError(f"{doctype}: {key} row {idx} must be an object")
-            unknown = set(row) - allowed_child
+            cleaned = {k: v for k, v in row.items() if k not in strip_fields} if strip_fields else row
+            unknown = set(cleaned) - allowed_child
             if unknown:
                 raise ValidationError(f"{doctype}: {key} row {idx}: Unknown field(s): {', '.join(sorted(unknown))}")
+            cleaned_rows.append(cleaned)
+        if strip_fields:
+            data = {**data, key: cleaned_rows}
     return data
 
 
@@ -669,6 +736,7 @@ def load_document(doctype_slug: str, name: str) -> dict:
     permissions.require_readable(doctype, name)
     doc = cls.load(name)
     result = doc.as_dict()
+    _attach_batch_expiry(doctype, result)
     result["_validation"] = _document_validation(doc)
     return permissions.redact_document(doctype, result)
 
