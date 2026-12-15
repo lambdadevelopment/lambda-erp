@@ -13,6 +13,23 @@ semver-governed public surface — a breaking change to a seam is a major bump.
 
 ## [Unreleased]
 
+- **Token Spend: custom period and more windows.** The admin overview offers
+  5 minutes up to 1 year and any period (typed or picked in a calendar);
+  `/admin/demo-spend` takes `from_ts`/`to_ts` or `from_date`/`to_date`. The
+  end of a period is exclusive, so a whole day counts through its last
+  second. The card and the range picker are translated (de/en/fr).
+- **PDF templates see linked records and their live fields.** Templates get
+  the linked Item, Batch (incl. expiry), Warehouse, upstream delivery note
+  line, party and company records, including columns added later by core or
+  plugins, and the field reference lists them. Internal columns (ledger
+  accounts, cost centers, credit limit, price lists, batch block reasons,
+  asset purchase data) are never offered; plugins mark more with
+  `register_internal_pdf_fields()`. Linked records follow the reader's field
+  rules and record scope; outside the scope only the letterhead/address
+  fields are filled. A plugin link field whose `<field>_info` name is taken
+  is skipped instead of breaking the render.
+- **CI runs the PDF discovery, token spend and frontend unit tests.**
+
 ## [1.4.45] - 2026-12-10
 
 - **Chat transcript debug export (copy to clipboard & download `.md`).**
