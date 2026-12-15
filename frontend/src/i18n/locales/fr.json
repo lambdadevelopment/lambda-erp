@@ -560,7 +560,49 @@
     "chatApiConfirmRevokeBody": "« {{key}} » appartient à {{name}}. La révocation déconnectera immédiatement son application. Continuer ?",
     "chatApiConfirmDeleteBody": "« {{key}} » appartient à {{name}}. Supprimer définitivement cette connexion révoquée ?",
     "chatApiPersonal": "Connectez des applications à votre compte ERP. L’accès ne dépasse jamais vos droits actuels.",
-    "version": "Version {{version}}"
+    "version": "Version {{version}}",
+    "tokenSpend": {
+      "description": "Coûts et consommation de tokens des appels IA / LLM de cette installation, tous fournisseurs confondus.",
+      "demoNote": "Seul le trafic {{role}} (démo) compte pour la limite démo ; les sessions admin/manager sont incluses dans le total.",
+      "timeRange": "Période",
+      "period": "Intervalle",
+      "refreshNow": "Actualiser maintenant",
+      "lastUpdated": "Dernière mise à jour {{time}}",
+      "loading": "Chargement des dépenses…",
+      "loadFailed": "Impossible de charger les dépenses : {{message}}",
+      "demoSpendAvg": "Dépenses démo (moy./h, {{range}})",
+      "hourlyCap": "limite horaire {{amount}}",
+      "totalAllRoles": "Total (tous les rôles)",
+      "perHour": "{{amount}}/h",
+      "capPercent": "{{pct}} % de la limite horaire",
+      "capBlocked": " – les visiteurs démo sont actuellement bloqués",
+      "totalSpendAvg": "Dépenses totales (moy./h, {{range}})",
+      "demoSpend": "Dépenses démo",
+      "cost": "Coût",
+      "calls": "Appels",
+      "uniqueIps": "IP distinctes",
+      "tokensInOut": "Tokens (entrée/sortie)",
+      "byProvider": "Par fournisseur",
+      "provider": "Fournisseur",
+      "promptTokens": "Tokens prompt",
+      "completionTokens": "Tokens réponse",
+      "topIps": "Top 10 IP (dernières 24 heures)",
+      "ip": "IP",
+      "role": "Rôle",
+      "rangeFromTo": "{{start}} – {{end}}",
+      "windows": {
+        "1y": "Dernière année",
+        "30d": "30 derniers jours",
+        "7d": "7 derniers jours",
+        "24h": "Dernières 24 heures",
+        "12h": "Dernières 12 heures",
+        "4h": "Dernières 4 heures",
+        "2h": "Dernières 2 heures",
+        "1h": "Dernière heure",
+        "5m": "5 dernières minutes",
+        "custom": "Personnalisé"
+      }
+    }
   },
   "status": {
     "Draft": "Brouillon",
@@ -1946,5 +1988,15 @@
     "usedTimes": "utilisée {{count}}×, dernière fois {{date}} ({{document}})",
     "editorHint": "Indiquez ici le service et les codes de livraison pour qu'ils figurent sur les PDF.",
     "editorPlaceholder": "Saisir le destinataire, la rue, le NPA, la localité…"
+  },
+  "dateRangePicker": {
+    "hint": "Cliquez pour choisir les dates, ou saisissez : {{format}}",
+    "toggle": "Afficher/masquer le calendrier",
+    "select": "Choisir la période",
+    "previousMonth": "Mois précédent",
+    "nextMonth": "Mois suivant",
+    "today": "Aujourd'hui",
+    "selectEnd": "Choisir la date de fin",
+    "instructions": "Choisissez la période ou modifiez les heures ci-dessus"
   }
 }

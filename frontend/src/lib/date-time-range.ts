@@ -30,7 +30,7 @@ export function formatRangeInput(start: Date, end: Date): string {
  */
 export function parseDateTimeLocal(
   raw: string,
-  fallbackTime: [number, number, number] = [0, 0, 0],
+  fallbackTime: [number, number, number, number?] = [0, 0, 0],
 ): Date | null {
   const m = raw.trim().match(DATE_TIME_RE);
   if (!m) return null;
@@ -58,7 +58,9 @@ export function parseDateTimeLocal(
     return null;
   }
 
-  const d = new Date(year, month - 1, day, hour, minute, second, 0);
+  // A bare date as range end means the whole day, through its last millisecond.
+  const millisecond = hasTime ? 0 : fallbackTime[3] ?? 0;
+  const d = new Date(year, month - 1, day, hour, minute, second, millisecond);
   // Guard against JS Date silently rolling over e.g. Feb 30 -> Mar 2.
   if (
     d.getFullYear() !== year ||
@@ -76,7 +78,8 @@ export function parseDateTimeLocal(
  *   - `2026-12-01 -> 2026-12-15`
  *   - `2026-12-01T00:00 to 2026-12-02T12:00`
  *
- * Bare dates default to `00:00:00` for start and `23:59:59` for end.
+ * Bare dates default to `00:00:00` for start and `23:59:59.999` for end (the
+ * whole day; see `exclusiveEndSeconds` for what is sent to the server).
  * Returns `null` if syntax is invalid or `end <= start`.
  */
 export function parseRangeInput(text: string): [Date, Date] | null {
@@ -84,14 +87,14 @@ export function parseRangeInput(text: string): [Date, Date] | null {
   if (parts.length !== 2) return null;
 
   const start = parseDateTimeLocal(parts[0], [0, 0, 0]);
-  const end = parseDateTimeLocal(parts[1], [23, 59, 59]);
+  const end = parseDateTimeLocal(parts[1], [23, 59, 59, 999]);
   if (!start || !end) return null;
   if (end.getTime() <= start.getTime()) return null;
 
   return [start, end];
 }
 
-/** Compute `[now - durationMs, now]` with seconds zeroed for clean minute display. */
+/** Compute `[now - durationMs, now]`. */
 export function presetRange(durationMs: number, now: Date = new Date()): [Date, Date] {
   const end = new Date(now.getTime());
   const start = new Date(end.getTime() - durationMs);
@@ -111,9 +114,18 @@ export function startOfLocalDay(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
 }
 
-/** Local 23:59:59 for a Date. */
+/** Local 23:59:59.999 for a Date: the last moment of the day. */
 export function endOfLocalDay(d: Date): Date {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 0);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+}
+
+/**
+ * The server treats a custom range end as exclusive. A range end shown as
+ * "23:59" (really 23:59:59.999) is sent as the next midnight, so the last
+ * second of the day is counted and nothing of the next day.
+ */
+export function exclusiveEndSeconds(end: Date): number {
+  return (end.getTime() + 1) / 1000;
 }
 
 export function isSameLocalDay(a: Date, b: Date): boolean {

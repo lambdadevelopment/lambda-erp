@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/utils";
-import { formatDateTimeLocal, presetRange } from "@/lib/date-time-range";
+import { exclusiveEndSeconds, formatDateTimeLocal, presetRange } from "@/lib/date-time-range";
 import { AppConnectionSetup } from "@/components/settings/app-connection-setup";
 import { DateTimeRangePicker } from "@/components/settings/date-time-range-picker";
 import { MailSettingsCard } from "@/components/settings/mail-settings";
@@ -50,7 +50,7 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
 
   const isCustomMode = windowKey === "custom";
   const customFromTs = isCustomMode ? range[0].getTime() / 1000 : null;
-  const customToTs = isCustomMode ? range[1].getTime() / 1000 : null;
+  const customToTs = isCustomMode ? exclusiveEndSeconds(range[1]) : null;
 
   const { data, isLoading, isFetching, error, refetch, dataUpdatedAt } = useQuery({
     queryKey: ["demo-spend", customFromTs, customToTs],
@@ -66,7 +66,8 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
   });
 
   const windowSpec =
-    DEMO_SPEND_WINDOWS.find((w) => w.value === windowKey) ?? DEMO_SPEND_WINDOWS[7];
+    DEMO_SPEND_WINDOWS.find((w) => w.value === windowKey) ??
+    DEMO_SPEND_WINDOWS.find((w) => w.value === DEFAULT_WINDOW_KEY)!;
 
   const handlePresetChange = (nextKey: string) => {
     setWindowKey(nextKey);
@@ -95,9 +96,10 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
         1 / 3600,
       )
     : (windowSpec.hours ?? 1);
+  const windowLabel = (value: string) => t(`settings.tokenSpend.windows.${value}`, { defaultValue: value });
   const rangePhrase = isCustomMode
-    ? `from ${formatDateTimeLocal(range[0])} to ${formatDateTimeLocal(range[1])}`
-    : `over ${windowSpec.label.toLowerCase()}`;
+    ? t("settings.tokenSpend.rangeFromTo", { start: formatDateTimeLocal(range[0]), end: formatDateTimeLocal(range[1]) })
+    : windowLabel(windowSpec.value);
   const demoCap = data?.caps?.global_hourly_usd ?? 0;
   // Average hourly demo spend over the selected range. This is the number that
   // matters for the cap (which is defined as $/hr), so normalizing by window
@@ -112,29 +114,21 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
     <Card title={t("settings.tokenSpendTitle")}>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="max-w-lg text-sm text-gray-600">
-          Cost and token usage from AI / LLM calls in this deployment, across
-          all providers.
-          {demoActive && (
-            <>
-              {" "}Only{" "}
-              <span className="font-medium text-gray-900">public_manager</span>{" "}
-              (demo) traffic counts against the demo cap; admin/manager sessions
-              are included in the total.
-            </>
-          )}
+          {t("settings.tokenSpend.description")}
+          {demoActive && <> {t("settings.tokenSpend.demoNote", { role: "public_manager" })}</>}
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <div className="w-40">
             <Select
-              label="Time range"
+              label={t("settings.tokenSpend.timeRange")}
               placeholder={false}
-              options={DEMO_SPEND_WINDOWS.map((w) => ({ value: w.value, label: w.label }))}
+              options={DEMO_SPEND_WINDOWS.map((w) => ({ value: w.value, label: windowLabel(w.value) }))}
               value={windowKey}
               onChange={(e) => handlePresetChange(e.target.value)}
             />
           </div>
           <DateTimeRangePicker
-            label="Period"
+            label={t("settings.tokenSpend.period")}
             start={range[0]}
             end={range[1]}
             onCommit={handleRangeCommit}
@@ -145,8 +139,8 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
             disabled={isFetching}
             title={
               dataUpdatedAt
-                ? `Last updated ${new Date(dataUpdatedAt).toLocaleTimeString()}`
-                : "Refresh now"
+                ? t("settings.tokenSpend.lastUpdated", { time: new Date(dataUpdatedAt).toLocaleTimeString() })
+                : t("settings.tokenSpend.refreshNow")
             }
             className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
           >
@@ -167,10 +161,10 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
         </div>
       </div>
 
-      {isLoading && <p className="mt-4 text-sm text-gray-500">Loading spend data...</p>}
+      {isLoading && <p className="mt-4 text-sm text-gray-500">{t("settings.tokenSpend.loading")}</p>}
       {error && (
         <p className="mt-4 text-sm text-red-600">
-          Failed to load spend data: {(error as Error).message}
+          {t("settings.tokenSpend.loadFailed", { message: (error as Error).message })}
         </p>
       )}
 
@@ -182,23 +176,23 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
               <div className="flex items-baseline justify-between">
                 <div>
                   <div className="text-xs font-medium uppercase tracking-wide text-gray-500">
-                    Demo spend (avg/hr {rangePhrase})
+                    {t("settings.tokenSpend.demoSpendAvg", { range: rangePhrase })}
                   </div>
                   <div className="mt-1 text-2xl font-semibold text-gray-900">
                     {fmtUsd(demoUsdPerHour)}
                     <span className="ml-2 text-sm font-normal text-gray-500">
-                      / {fmtUsd(demoCap)} hourly cap
+                      / {t("settings.tokenSpend.hourlyCap", { amount: fmtUsd(demoCap) })}
                     </span>
                   </div>
                 </div>
                 <div className="text-right">
                   <div className="text-xs font-medium uppercase tracking-wide text-gray-500">
-                    Total (all roles)
+                    {t("settings.tokenSpend.totalAllRoles")}
                   </div>
                   <div className="mt-1 text-lg font-semibold text-gray-700">
                     {fmtUsd(activeWindow.total_usd)}
                     <span className="ml-1 text-xs font-normal text-gray-500">
-                      ({fmtUsd(totalUsdPerHour)}/hr)
+                      ({t("settings.tokenSpend.perHour", { amount: fmtUsd(totalUsdPerHour) })})
                     </span>
                   </div>
                 </div>
@@ -207,15 +201,15 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
                 <div className={`h-full ${capColor} transition-all`} style={{ width: `${capPct}%` }} />
               </div>
               <div className="mt-1 text-xs text-gray-400">
-                {capPct.toFixed(0)}% of the hourly cap
-                {capPct >= 100 && " — demo visitors are currently blocked"}
+                {t("settings.tokenSpend.capPercent", { pct: capPct.toFixed(0) })}
+                {capPct >= 100 && t("settings.tokenSpend.capBlocked")}
               </div>
             </div>
           ) : (
             /* Normal deployments: total LLM spend is the useful headline. */
             <div>
               <div className="text-xs font-medium uppercase tracking-wide text-gray-500">
-                Total spend (avg/hr {rangePhrase})
+                {t("settings.tokenSpend.totalSpendAvg", { range: rangePhrase })}
               </div>
               <div className="mt-1 text-2xl font-semibold text-gray-900">
                 {fmtUsd(totalUsdPerHour)}
@@ -229,14 +223,14 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
           {/* Stats grid */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {demoActive ? (
-              <Stat label="Demo spend" value={fmtUsd(activeWindow.demo_usd)} />
+              <Stat label={t("settings.tokenSpend.demoSpend")} value={fmtUsd(activeWindow.demo_usd)} />
             ) : (
-              <Stat label="Cost" value={fmtUsd(activeWindow.total_usd)} />
+              <Stat label={t("settings.tokenSpend.cost")} value={fmtUsd(activeWindow.total_usd)} />
             )}
-            <Stat label="Calls" value={activeWindow.call_count.toLocaleString()} />
-            <Stat label="Unique IPs" value={activeWindow.unique_ips.toLocaleString()} />
+            <Stat label={t("settings.tokenSpend.calls")} value={activeWindow.call_count.toLocaleString()} />
+            <Stat label={t("settings.tokenSpend.uniqueIps")} value={activeWindow.unique_ips.toLocaleString()} />
             <Stat
-              label="Tokens (in/out)"
+              label={t("settings.tokenSpend.tokensInOut")}
               value={`${activeWindow.prompt_tokens.toLocaleString()} / ${activeWindow.completion_tokens.toLocaleString()}`}
             />
           </div>
@@ -245,17 +239,17 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
           {Object.keys(activeWindow.by_provider).length > 0 && (
             <div>
               <div className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">
-                By provider
+                {t("settings.tokenSpend.byProvider")}
               </div>
               <div className="overflow-hidden rounded-md border border-gray-200">
                 <table className="w-full text-sm">
                   <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
                     <tr>
-                      <th className="px-3 py-2 text-left font-medium">Provider</th>
-                      <th className="px-3 py-2 text-right font-medium">Cost</th>
-                      <th className="px-3 py-2 text-right font-medium">Calls</th>
-                      <th className="px-3 py-2 text-right font-medium">Prompt tok</th>
-                      <th className="px-3 py-2 text-right font-medium">Completion tok</th>
+                      <th className="px-3 py-2 text-left font-medium">{t("settings.tokenSpend.provider")}</th>
+                      <th className="px-3 py-2 text-right font-medium">{t("settings.tokenSpend.cost")}</th>
+                      <th className="px-3 py-2 text-right font-medium">{t("settings.tokenSpend.calls")}</th>
+                      <th className="px-3 py-2 text-right font-medium">{t("settings.tokenSpend.promptTokens")}</th>
+                      <th className="px-3 py-2 text-right font-medium">{t("settings.tokenSpend.completionTokens")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
@@ -279,16 +273,16 @@ function TokenSpendCard({ demoActive }: { demoActive: boolean }) {
           {data && data.top_ips_24h.length > 0 && (
             <div>
               <div className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">
-                Top 10 IPs (last 24 hours)
+                {t("settings.tokenSpend.topIps")}
               </div>
               <div className="overflow-hidden rounded-md border border-gray-200">
                 <table className="w-full text-sm">
                   <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
                     <tr>
-                      <th className="px-3 py-2 text-left font-medium">IP</th>
-                      <th className="px-3 py-2 text-left font-medium">Role</th>
-                      <th className="px-3 py-2 text-right font-medium">Cost</th>
-                      <th className="px-3 py-2 text-right font-medium">Calls</th>
+                      <th className="px-3 py-2 text-left font-medium">{t("settings.tokenSpend.ip")}</th>
+                      <th className="px-3 py-2 text-left font-medium">{t("settings.tokenSpend.role")}</th>
+                      <th className="px-3 py-2 text-right font-medium">{t("settings.tokenSpend.cost")}</th>
+                      <th className="px-3 py-2 text-right font-medium">{t("settings.tokenSpend.calls")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">

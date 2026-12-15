@@ -560,7 +560,49 @@
     "chatApiConfirmRevokeBody": "«{{key}}» gehört {{name}}. Ein Widerruf trennt die App sofort. Fortfahren?",
     "chatApiConfirmDeleteBody": "«{{key}}» gehört {{name}}. Diese widerrufene Verbindung endgültig entfernen?",
     "chatApiPersonal": "Verbinden Sie Apps mit Ihrem ERP-Konto. Der Zugriff überschreitet niemals Ihre aktuellen Berechtigungen.",
-    "version": "Version {{version}}"
+    "version": "Version {{version}}",
+    "tokenSpend": {
+      "description": "Kosten und Token-Verbrauch der KI-/LLM-Aufrufe dieser Installation, über alle Anbieter.",
+      "demoNote": "Nur Zugriffe von {{role}} (Demo) zählen gegen das Demo-Limit; Admin-/Manager-Sitzungen sind im Total enthalten.",
+      "timeRange": "Zeitraum",
+      "period": "Periode",
+      "refreshNow": "Jetzt aktualisieren",
+      "lastUpdated": "Zuletzt aktualisiert {{time}}",
+      "loading": "Ausgaben werden geladen …",
+      "loadFailed": "Ausgaben konnten nicht geladen werden: {{message}}",
+      "demoSpendAvg": "Demo-Ausgaben (Ø pro Stunde, {{range}})",
+      "hourlyCap": "Limit {{amount}} pro Stunde",
+      "totalAllRoles": "Total (alle Rollen)",
+      "perHour": "{{amount}}/h",
+      "capPercent": "{{pct}} % des Stundenlimits",
+      "capBlocked": " – Demo-Besucher sind zurzeit gesperrt",
+      "totalSpendAvg": "Ausgaben gesamt (Ø pro Stunde, {{range}})",
+      "demoSpend": "Demo-Ausgaben",
+      "cost": "Kosten",
+      "calls": "Aufrufe",
+      "uniqueIps": "Verschiedene IPs",
+      "tokensInOut": "Tokens (ein/aus)",
+      "byProvider": "Nach Anbieter",
+      "provider": "Anbieter",
+      "promptTokens": "Prompt-Tokens",
+      "completionTokens": "Antwort-Tokens",
+      "topIps": "Top 10 IPs (letzte 24 Stunden)",
+      "ip": "IP",
+      "role": "Rolle",
+      "rangeFromTo": "{{start}} – {{end}}",
+      "windows": {
+        "1y": "Letztes Jahr",
+        "30d": "Letzte 30 Tage",
+        "7d": "Letzte 7 Tage",
+        "24h": "Letzte 24 Stunden",
+        "12h": "Letzte 12 Stunden",
+        "4h": "Letzte 4 Stunden",
+        "2h": "Letzte 2 Stunden",
+        "1h": "Letzte Stunde",
+        "5m": "Letzte 5 Minuten",
+        "custom": "Benutzerdefiniert"
+      }
+    }
   },
   "status": {
     "Draft": "Entwurf",
@@ -1946,5 +1988,15 @@
     "usedTimes": "{{count}}× verwendet, zuletzt {{date}} ({{document}})",
     "editorHint": "Abteilung und Zustell-/STOP-Codes gehören hier hinein, damit sie auf PDFs erscheinen.",
     "editorPlaceholder": "Empfänger, Strasse, PLZ, Ort eingeben…"
+  },
+  "dateRangePicker": {
+    "hint": "Klicken, um Daten zu wählen, oder eintippen: {{format}}",
+    "toggle": "Kalender ein-/ausblenden",
+    "select": "Zeitraum wählen",
+    "previousMonth": "Vorheriger Monat",
+    "nextMonth": "Nächster Monat",
+    "today": "Heute",
+    "selectEnd": "Enddatum wählen",
+    "instructions": "Zeitraum wählen oder Zeiten oben anpassen"
   }
 }

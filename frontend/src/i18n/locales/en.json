@@ -501,7 +501,49 @@
     "chatApiConfirmRevokeBody": "“{{key}}” belongs to {{name}}. Revoking it will immediately disconnect their app. Continue?",
     "chatApiConfirmDeleteBody": "“{{key}}” belongs to {{name}}. Permanently remove this revoked connection?",
     "chatApiPersonal": "Connect apps using your ERP account. Access never exceeds your current permissions.",
-    "version": "Version {{version}}"
+    "version": "Version {{version}}",
+    "tokenSpend": {
+      "description": "Cost and token usage from AI / LLM calls in this deployment, across all providers.",
+      "demoNote": "Only {{role}} (demo) traffic counts against the demo cap; admin/manager sessions are included in the total.",
+      "timeRange": "Time range",
+      "period": "Period",
+      "refreshNow": "Refresh now",
+      "lastUpdated": "Last updated {{time}}",
+      "loading": "Loading spend data…",
+      "loadFailed": "Failed to load spend data: {{message}}",
+      "demoSpendAvg": "Demo spend (avg/hr, {{range}})",
+      "hourlyCap": "{{amount}} hourly cap",
+      "totalAllRoles": "Total (all roles)",
+      "perHour": "{{amount}}/hr",
+      "capPercent": "{{pct}}% of the hourly cap",
+      "capBlocked": " — demo visitors are currently blocked",
+      "totalSpendAvg": "Total spend (avg/hr, {{range}})",
+      "demoSpend": "Demo spend",
+      "cost": "Cost",
+      "calls": "Calls",
+      "uniqueIps": "Unique IPs",
+      "tokensInOut": "Tokens (in/out)",
+      "byProvider": "By provider",
+      "provider": "Provider",
+      "promptTokens": "Prompt tok",
+      "completionTokens": "Completion tok",
+      "topIps": "Top 10 IPs (last 24 hours)",
+      "ip": "IP",
+      "role": "Role",
+      "rangeFromTo": "{{start}} – {{end}}",
+      "windows": {
+        "1y": "Last 1 year",
+        "30d": "Last 30 days",
+        "7d": "Last 7 days",
+        "24h": "Last 24 hours",
+        "12h": "Last 12 hours",
+        "4h": "Last 4 hours",
+        "2h": "Last 2 hours",
+        "1h": "Last 1 hour",
+        "5m": "Last 5 minutes",
+        "custom": "Custom"
+      }
+    }
   },
   "status": {
     "Draft": "Draft",
@@ -1725,5 +1767,15 @@
     "usedTimes": "{{count}}× used, last {{date}} ({{document}})",
     "editorHint": "Department and delivery / STOP codes belong here so they print on PDFs.",
     "editorPlaceholder": "Enter recipient, street, ZIP, city…"
+  },
+  "dateRangePicker": {
+    "hint": "Click to pick dates, or type: {{format}}",
+    "toggle": "Toggle date range calendar",
+    "select": "Select date range",
+    "previousMonth": "Previous month",
+    "nextMonth": "Next month",
+    "today": "Today",
+    "selectEnd": "Select end date",
+    "instructions": "Pick range or edit times above"
   }
 }

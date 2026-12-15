@@ -7,6 +7,7 @@ reports here to keep `require_admin`-gated routes together.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import math
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -54,7 +55,9 @@ def _range_totals(start_ts: float, end_ts: float | None = None, *, inclusive_sta
         where = "ts >= ?" if inclusive_start else "ts > ?"
         params: tuple = (start_ts,)
     else:
-        where = "ts >= ? AND ts <= ?" if inclusive_start else "ts > ? AND ts <= ?"
+        # A custom period ends exclusively: `to_date` 2026-12-15 counts everything before
+        # 2026-12-16 00:00, including the last second of the day, and nothing after it.
+        where = "ts >= ? AND ts < ?" if inclusive_start else "ts > ? AND ts < ?"
         params = (start_ts, end_ts)
 
     totals = db.conn.execute(
@@ -121,7 +124,8 @@ def demo_spend_overview(
     including historical provider rows recorded before a provider change.
 
     Pass ``from_ts``/``to_ts`` (Unix epoch seconds) or ``from_date``/``to_date``
-    (YYYY-MM-DD or ISO-8601) to also compute a ``custom`` spend window.
+    (YYYY-MM-DD or ISO-8601) to also compute a ``custom`` spend window. The start
+    is inclusive and the end exclusive; a bare ``to_date`` includes that whole day.
     """
     init_schema()
     now = time.time()
@@ -139,6 +143,8 @@ def demo_spend_overview(
             raise HTTPException(status_code=422, detail=f"Invalid custom range: {exc}") from exc
         if start_ts is None:
             raise HTTPException(status_code=422, detail="from_ts or from_date is required for a custom range.")
+        if not (math.isfinite(start_ts) and math.isfinite(end_ts)):
+            raise HTTPException(status_code=422, detail="Custom range bounds must be finite numbers.")
         if end_ts <= start_ts:
             raise HTTPException(status_code=422, detail="End of range must be after start of range.")
         custom = {

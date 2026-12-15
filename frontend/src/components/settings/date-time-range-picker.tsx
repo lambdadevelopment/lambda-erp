@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import {
   buildMonthGrid,
@@ -20,21 +21,17 @@ export interface DateTimeRangePickerProps {
   className?: string;
 }
 
-const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
-const MONTH_NAMES = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
+const INPUT_FORMAT = "yyyy-mm-dd HH:MM – yyyy-mm-dd HH:MM";
+
+/** Monday-first short weekday names and month names in the app language. */
+function calendarNames(language: string) {
+  const weekday = new Intl.DateTimeFormat(language, { weekday: "short" });
+  const month = new Intl.DateTimeFormat(language, { month: "long" });
+  // 2024-01-01 was a Monday.
+  const weekdays = Array.from({ length: 7 }, (_, i) => weekday.format(new Date(2024, 0, 1 + i)).replace(/\.$/, ""));
+  const months = Array.from({ length: 12 }, (_, i) => month.format(new Date(2024, i, 1)));
+  return { weekdays, months };
+}
 
 /**
  * Always-visible date-time range input with an interactive Monday-first
@@ -54,12 +51,22 @@ export function DateTimeRangePicker({
   className,
 }: DateTimeRangePickerProps) {
   const inputId = useId();
+  const { t, i18n } = useTranslation();
+  const { weekdays: WEEKDAYS, months: MONTH_NAMES } = useMemo(() => calendarNames(i18n.language || "en"), [i18n.language]);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const formattedProp = useMemo(() => formatRangeInput(start, end), [start, end]);
   const [text, setText] = useState(formattedProp);
-  const [dirty, setDirty] = useState(false);
+  // Whether the text holds an uncommitted edit. Kept in a ref as well: Enter commits and
+  // then blurs, and the blur handler must see the commit at once (state would be stale
+  // in that same event), otherwise the range is committed twice.
+  const [, setDirtyState] = useState(false);
+  const dirtyRef = useRef(false);
+  const setDirty = (value: boolean) => {
+    dirtyRef.current = value;
+    setDirtyState(value);
+  };
   const [open, setOpen] = useState(false);
 
   // Calendar view month (year, 0-indexed month), anchored to the end date.
@@ -100,7 +107,7 @@ export function DateTimeRangePicker({
   };
 
   const commitTypedText = () => {
-    if (!dirty) return;
+    if (!dirtyRef.current) return;
     const parsed = parseRangeInput(text);
     if (parsed) {
       const [nextStart, nextEnd] = parsed;
@@ -214,8 +221,8 @@ export function DateTimeRangePicker({
           disabled={disabled}
           autoComplete="off"
           spellCheck={false}
-          placeholder="yyyy-mm-dd HH:MM – yyyy-mm-dd HH:MM"
-          title="Click to pick dates, or type: yyyy-mm-dd HH:MM – yyyy-mm-dd HH:MM"
+          placeholder={INPUT_FORMAT}
+          title={t("dateRangePicker.hint", { format: INPUT_FORMAT })}
           onFocus={openPopover}
           onClick={() => {
             if (!open) openPopover();
@@ -237,7 +244,7 @@ export function DateTimeRangePicker({
           type="button"
           tabIndex={-1}
           disabled={disabled}
-          aria-label="Toggle date range calendar"
+          aria-label={t("dateRangePicker.toggle")}
           onMouseDown={(e) => {
             // Prevent input blur before toggling.
             e.preventDefault();
@@ -260,7 +267,7 @@ export function DateTimeRangePicker({
       {open && (
         <div
           role="dialog"
-          aria-label="Select date range"
+          aria-label={t("dateRangePicker.select")}
           onMouseDown={(e) => {
             // Keep focus inside the picker while interacting with calendar buttons.
             e.preventDefault();
@@ -272,7 +279,7 @@ export function DateTimeRangePicker({
             <button
               type="button"
               onClick={() => shiftMonth(-1)}
-              aria-label="Previous month"
+              aria-label={t("dateRangePicker.previousMonth")}
               className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted hover:bg-surface-subtle hover:text-fg"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -283,7 +290,7 @@ export function DateTimeRangePicker({
             <button
               type="button"
               onClick={() => shiftMonth(1)}
-              aria-label="Next month"
+              aria-label={t("dateRangePicker.nextMonth")}
               className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted hover:bg-surface-subtle hover:text-fg"
             >
               <ChevronRight className="h-4 w-4" />
@@ -346,14 +353,14 @@ export function DateTimeRangePicker({
           {/* Footer helper */}
           <div className="mt-2.5 flex items-center justify-between border-t border-line pt-2 text-[11px] text-fg-muted">
             <span>
-              {draftStart ? "Select end date" : "Pick range or edit times above"}
+              {draftStart ? t("dateRangePicker.selectEnd") : t("dateRangePicker.instructions")}
             </span>
             <button
               type="button"
               onClick={jumpToToday}
               className="font-medium text-brand hover:underline"
             >
-              Today
+              {t("dateRangePicker.today")}
             </button>
           </div>
         </div>

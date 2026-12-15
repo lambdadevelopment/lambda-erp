@@ -8,6 +8,8 @@ const frontendDir = path.resolve(__dirname, "..");
 
 const {
   buildMonthGrid,
+  endOfLocalDay,
+  exclusiveEndSeconds,
   formatDateTimeLocal,
   formatRangeInput,
   parseDateTimeLocal,
@@ -49,6 +51,7 @@ test("parseRangeInput supports bare dates and same-day bare dates", () => {
   assert.ok(parsed);
   assert.equal(formatRangeInput(parsed[0], parsed[1]), "2026-12-10 00:00 – 2026-12-10 23:59");
   assert.equal(parsed[1].getSeconds(), 59);
+  assert.equal(parsed[1].getMilliseconds(), 999);
 });
 
 test("parseRangeInput rejects invalid dates, reversed ranges, and junk", () => {
@@ -77,4 +80,13 @@ test("buildMonthGrid starts on Monday and has 42 days", () => {
   assert.equal(grid[0].getDate(), 30);
   assert.equal(grid[1].getMonth(), 11); // Dec 1
   assert.equal(grid[1].getDate(), 1);
+});
+
+
+test("a whole-day end is sent as the next midnight (exclusive), so the last second counts", () => {
+  const end = endOfLocalDay(new Date(2026, 11, 10, 12, 0));
+  assert.equal(exclusiveEndSeconds(end), new Date(2026, 11, 11, 0, 0, 0, 0).getTime() / 1000);
+  // A typed minute ("17:30") stays exactly that minute's start, plus the exclusive millisecond.
+  const typed = parseDateTimeLocal("2026-12-10 17:30");
+  assert.equal(typed.getMilliseconds(), 0);
 });
