@@ -2032,12 +2032,12 @@ Bug fixes in the core. Migrations 47–49 run on startup.
 
 ### Fixed
 - **Master search is now case-insensitive.** Postgres `LIKE` is case-sensitive, so
-  searching "plus medica" missed "Plus Medica AG" — now `LOWER(...) LIKE LOWER(...)`
+  searching "example ag" missed "Example AG" — now `LOWER(...) LIKE LOWER(...)`
   (portable). Also fixes the CRM lead→customer dedup missing an existing customer.
 
 ### Added
 - **Smart browser-tab titles** via a new `usePageTitle` hook. Detail pages show the
-  record's name (`Plus Medica AG — Lambda ERP`, `SINV-0042 — Lambda ERP`); list /
+  record's name (`Example AG — Lambda ERP`, `SINV-0042 — Lambda ERP`); list /
   overview pages show the section (`Customer — Lambda ERP`); home stays the app
   name. Wired into the generic document/master list + detail pages; the app name
   comes from branding (white-label safe). Custom pages call `usePageTitle(...)`.
@@ -2870,7 +2870,7 @@ Bug fixes in the core. Migrations 47–49 run on startup.
 ### Added
 - **Proposals in the chat assistant.** The LLM can now create, read, update, and
   list Proposals (Sammelofferten) through the document tools — e.g. "combine
-  QTN-0001 and QTN-0003 into one offer for Plus Medica AG". The system prompt
+  QTN-0001 and QTN-0003 into one offer for Example AG". The system prompt
   documents the Proposal shape (the `quotations[]` child table referencing
   existing quotations, not `items`) and that it is print-only.
 

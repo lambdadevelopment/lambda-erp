@@ -790,8 +790,8 @@ def search_masters(master_type: str, q: str = "", _user: dict = _viewer):
     if not q:
         return db.sql(f'SELECT name, "{name_field}" FROM "{doctype}" WHERE {active_prefix}1 = 1 LIMIT 10')
 
-    # Case-INSENSITIVE: on Postgres plain LIKE is case-sensitive, so "plus medica"
-    # would miss "Plus Medica AG". LOWER(...) LIKE LOWER(...) is portable (SQLite
+    # Case-INSENSITIVE: on Postgres plain LIKE is case-sensitive, so "example ag"
+    # would miss "Example AG". LOWER(...) LIKE LOWER(...) is portable (SQLite
     # + Postgres) and matches how the document search (_search_clause) works.
     rows = db.sql(
         f'SELECT name, "{name_field}" FROM "{doctype}" '

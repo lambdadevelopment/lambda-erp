@@ -297,7 +297,7 @@ class PriceResolution(unittest.TestCase):
         self.assertTrue(got['manual'])
 
     def test_saved_line_names_the_rules_it_overrode(self):
-        """Plus Medica test case 13: 'why 7.50?' must also name the overridden family price."""
+        """Price-override explanation: 'why 7.50?' must also name the overridden family price."""
         self.list_price('F1', 100)
         family = self.rule('Family price', 80, apply_on='Item Code', item_code='F1', priority=1)
         association = self.rule('Association price', 75, apply_on='Item Code', item_code='F1',

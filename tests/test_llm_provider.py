@@ -63,7 +63,7 @@ def check_llm_provider():
         with env(
             LAMBDA_ERP_LLM_PROVIDER="azure_foundry",
             AZURE_FOUNDRY_API_KEY="az-secret",
-            AZURE_FOUNDRY_BASE_URL="https://plusmedica.openai.azure.com/openai/v1/",
+            AZURE_FOUNDRY_BASE_URL="https://example-foundry.openai.azure.com/openai/v1/",
             OPENAI_API_KEY="sk-not-used",
             **zone_env,
         ):
@@ -73,7 +73,7 @@ def check_llm_provider():
             assert llm_configured()
             kwargs = client_kwargs(T, erp_user="anna")
             assert kwargs["api_key"] == "az-secret"
-            assert kwargs["base_url"] == "https://plusmedica.openai.azure.com/openai/v1"
+            assert kwargs["base_url"] == "https://example-foundry.openai.azure.com/openai/v1"
             assert "default_headers" not in kwargs
 
     # Missing base URL on azure_foundry rejects client construction.

@@ -9,7 +9,7 @@ import { getBranding } from "./branding";
  *
  * Convention:
  *   - detail pages pass the record's human name — a customer's name, a document
- *     id (e.g. "Plus Medica AG", "SINV-0042");
+ *     id (e.g. "Example AG", "SINV-0042");
  *   - list / overview pages pass the section label ("Leads", "Kunden").
  * The app name comes from branding, so white-label deployments show their own.
  */

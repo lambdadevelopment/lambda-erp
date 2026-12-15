@@ -1,5 +1,12 @@
 # CLAUDE.md
 
+## Public repository hygiene
+
+`lambda-erp` is a **public open-source repository**. Never mention real customer
+names, customer domains/URLs, or customer-specific project names anywhere in
+code, comments, docstrings, tests, changelogs, or commit messages. Always use
+generic placeholders (e.g. `Example AG`, `example-foundry.openai.azure.com`).
+
 ## Before touching accounting, stock, or document lifecycle
 
 Read `docs/agents/invariants.md` and `docs/agents/gotchas.md` first.

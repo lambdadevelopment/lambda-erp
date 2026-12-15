@@ -221,7 +221,7 @@ class OrchestratorTests(unittest.TestCase):
         env = {
             "LAMBDA_ERP_LLM_PROVIDER": "azure_foundry",
             "AZURE_FOUNDRY_API_KEY": "az-test",
-            "AZURE_FOUNDRY_BASE_URL": "https://plusmedica.openai.azure.com/openai/v1/",
+            "AZURE_FOUNDRY_BASE_URL": "https://example-foundry.openai.azure.com/openai/v1/",
             "AZURE_FOUNDRY_DATA_ZONE": "eu",
         }
         with patch.dict("os.environ", env), \
@@ -303,7 +303,7 @@ class OrchestratorTests(unittest.TestCase):
         env = {
             "LAMBDA_ERP_LLM_PROVIDER": "azure_foundry",
             "AZURE_FOUNDRY_API_KEY": "az-test",
-            "AZURE_FOUNDRY_BASE_URL": "https://plusmedica.openai.azure.com/openai/v1/",
+            "AZURE_FOUNDRY_BASE_URL": "https://example-foundry.openai.azure.com/openai/v1/",
             "AZURE_FOUNDRY_DATA_ZONE": "eu",
         }
         with patch.dict("os.environ", env), \
