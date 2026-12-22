@@ -85,6 +85,16 @@ class Units(unittest.TestCase):
         self.assertEqual(services.load_document('sales-order', order['name'])['items'][0]['conversion_factor'], 100)
         self.assertEqual(self.order([{'item_code': 'GLOVE', 'qty': 2, 'uom': 'Karton', 'rate': 290}])['items'][0]['qty'], 100)
 
+    def test_warehouse_selection_counts_all_lines_in_stock_units(self):
+        self.receive('GLOVE', 200, 1)
+        carton = {'item_code': 'GLOVE', 'qty': 1, 'uom': 'Karton', 'warehouse': None}
+        fixed = {'item_code': 'GLOVE', 'qty': 1, 'warehouse': 'A'}
+        order = self.order([carton, carton, fixed])
+        self.assertEqual([line.get('warehouse') for line in order['items']], [None, None, 'A'])
+        self.receive('GLOVE', 200, 1, t_warehouse='B')
+        order = self.order([carton, carton, fixed])
+        self.assertEqual([line['warehouse'] for line in order['items']], ['B', 'B', 'A'])
+
     def test_unknown_units(self):
         with self.assertRaisesRegex(ValidationError, 'VE is not a unit of item GLOVE.*Karton'):
             self.order([{'item_code': 'GLOVE', 'qty': 1, 'uom': 'VE'}])

@@ -61,6 +61,44 @@ class Reservations(unittest.TestCase):
         return self.db.get_value('Stock Reservation', {'sales_order': order['name']},
                                  ['name', 'status', 'reserved_qty'])
 
+    def test_only_warehouse_with_enough_available_stock_is_used(self):
+        self.receive('S', 5)
+        self.receive('S', 4, t_warehouse='B')
+        reserve_order({'sales_order': self.order(3)['name']})
+        order = self.order(4, items=[{'item_code': 'S', 'qty': 4, 'rate': 20}])
+        self.assertEqual(order['items'][0]['warehouse'], 'B')
+        result = reserve_order({'sales_order': order['name']})
+        self.assertTrue(result['fully_reserved'])
+        self.assertEqual(self.reservation_of(order)['reserved_qty'], 4)
+
+    def test_missing_warehouse_is_a_shortage_even_with_other_lines_reserved(self):
+        self.receive('S', 5)
+        self.receive('S', 5, t_warehouse='B')
+        order = self.order(3, items=[
+            {'item_code': 'S', 'qty': 2, 'rate': 20, 'warehouse': 'A'},
+            {'item_code': 'S', 'qty': 3, 'rate': 20}])
+        result = reserve_order({'sales_order': order['name']})
+        self.assertFalse(result['fully_reserved'])
+        covered, missing = result['lines']
+        self.assertEqual(covered['reserved_qty'], 2)
+        self.assertIsNone(missing['warehouse'])
+        self.assertEqual(missing['reason'], 'missing_warehouse')
+        self.assertEqual((missing['reserved_qty'], missing['short_qty'], missing['reservation']), (0, 3, None))
+        selected = reserve_order({'sales_order': order['name'], 'sales_order_items': [covered['sales_order_item']]})
+        self.assertTrue(selected['fully_reserved'])
+        self.assertEqual(len(selected['lines']), 1)
+
+    def test_missing_warehouse_never_creates_a_reservation(self):
+        order = self.order(3, items=[{'item_code': 'S', 'qty': 3, 'rate': 20}])
+        self.receive('S', 4)  # Do not silently change a submitted order.
+        result = reserve_order({'sales_order': order['name']})
+        self.assertFalse(result['fully_reserved'])
+        self.assertEqual(result['lines'][0]['short_qty'], 3)
+        self.assertFalse(self.reservation_of(order))
+        empty = reserve_order({'sales_order': order['name'], 'sales_order_items': ['unknown']})
+        self.assertFalse(empty['fully_reserved'])
+        self.assertEqual(empty['lines'], [])
+
     # -- acceptance: the last unit can be reserved once -----------------------
     def test_two_orders_cannot_reserve_the_same_stock(self):
         self.receive('S', 5)
@@ -189,6 +227,10 @@ class Reservations(unittest.TestCase):
         hold = self.db.get_value('Batch', {'item_code': 'B', 'batch_no': 'HOLD'}, 'name')
         update_master_record('batch', hold, {'blocked': 1, 'blocked_reason': 'recall check'})
         self.assertEqual(self.buckets('B'), (13, 7, 0, 6))
+        draft = services.create_document('sales-order', {
+            'company': 'Test Co', 'customer': 'C', 'transaction_date': '2026-11-12',
+            'items': [{'item_code': 'B', 'qty': 7, 'rate': 20}]})
+        self.assertFalse(draft['items'][0].get('warehouse'))
         order = self.order(8, item='B')
         got = reserve_order({'sales_order': order['name']})
         self.assertEqual((got['lines'][0]['reserved_qty'], got['lines'][0]['short_qty']), (6, 2))

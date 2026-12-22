@@ -3243,6 +3243,22 @@ def main():
     assert pos_named.items[0]['rate'] == 120, pos_named.items[0]['rate']
     pos_named.discard()
 
+    print_header("REGRESSION — inferred sales warehouse and planned quantity")
+    db.insert("Item", _dict(name="AUTO-WH", item_name="Warehouse test part", is_stock_item=1,
+                            stock_uom="Nos", standard_rate=10))
+    db.insert("Warehouse", _dict(name="Dispatch - LAMB", warehouse_name="Dispatch", company="Lambda Corp"))
+    location = {"item_code": "AUTO-WH", "warehouse": "Dispatch - LAMB"}
+    CheckedStockEntry(company="Lambda Corp", stock_entry_type="Material Receipt",
+                      items=[_dict(item_code="AUTO-WH", qty=3, basic_rate=5,
+                                   t_warehouse="Dispatch - LAMB")]).save().submit()
+    inferred = SalesOrder(company="Lambda Corp", customer="CUST-001", delivery_date=add_days(nowdate(), 7).isoformat(),
+                          items=[_dict(item_code="AUTO-WH", qty=2, rate=10)]).save()
+    assert inferred.items[0].warehouse == "Dispatch - LAMB"
+    inferred.submit()
+    assert db.get_value("Bin", location, "reserved_qty") == 2
+    inferred.cancel()
+    assert db.get_value("Bin", location, "reserved_qty") == 0
+
     print_header("TRIAL BALANCE")
 
     all_accounts = db.get_all(

@@ -29,7 +29,7 @@ from lambda_erp.model import Document
 from lambda_erp.utils import flt, getdate, nowdate
 from lambda_erp.database import get_db
 from lambda_erp import units
-from lambda_erp.exceptions import ValidationError
+from lambda_erp.exceptions import PermissionDenied, ValidationError
 
 
 def normalize_pricing_number(doc, field, default=0, *, integer=False):
@@ -254,16 +254,21 @@ WAREHOUSE_DOCUMENTS = {"Quotation", "Sales Order", "Delivery Note", "Purchase Or
 STOCK_INVOICES = {"Sales Invoice", "Purchase Invoice", "POS Invoice"}
 
 
-def default_warehouse(item_code, company):
-    """Where a stock line of this item goes when nobody named a warehouse: the
-    item's default warehouse (if it belongs to the company), else the company's
-    only warehouse. Group, disabled and consignment warehouses never count.
-    None when it is not clear; then the line keeps asking for one."""
-    db = get_db()
+def _usable_warehouse_conditions(db):
     columns = db._get_table_columns("Warehouse")
     usable = ["COALESCE(is_group, 0) = 0", "COALESCE(disabled, 0) = 0"]
     if "consignment_customer" in columns:
         usable.append("COALESCE(consignment_customer, '') = ''")
+    return usable
+
+
+def default_warehouse(item_code, company):
+    """Where a stock line of this item goes when nobody named a warehouse: the
+    item's default warehouse (if it belongs to the company), else the company's
+    only warehouse. Group, disabled and consignment warehouses never count.
+    Sales orders can also resolve remaining lines after unit conversion."""
+    db = get_db()
+    usable = _usable_warehouse_conditions(db)
     preferred = db.get_value("Item", item_code, "default_warehouse") if "default_warehouse" in db._get_table_columns("Item") else None
     if preferred:
         where, params = ["name = ?", *usable], [preferred]
@@ -277,6 +282,46 @@ def default_warehouse(item_code, company):
         return None
     rows = db.sql('SELECT name FROM "Warehouse" WHERE company = ? AND ' + " AND ".join(usable) + " LIMIT 2", [company])
     return rows[0]["name"] if len(rows) == 1 else None
+
+
+def set_sales_order_warehouses(doc):
+    """After unit conversion, fill gaps only when one warehouse covers the item."""
+    from lambda_erp import permissions
+    from lambda_erp.stock.reservation import EPSILON, availability_rows
+
+    if doc.docstatus != 0 or not doc.get("company") or permissions.artifact_denied("report", "stock-availability"):
+        return
+    db = get_db()
+    pending, assigned = {}, {}
+    for line in doc.get("items"):
+        code, warehouse = line.get("item_code"), line.get("warehouse")
+        if warehouse:
+            key = (code, warehouse)
+            assigned[key] = assigned.get(key, 0) + max(0, flt(line.get("qty")))
+        elif code:
+            pending.setdefault(code, []).append(line)
+    if not pending:
+        return
+
+    conditions = " AND ".join(_usable_warehouse_conditions(db))
+    eligible = {row["name"] for row in db.sql(
+        f'SELECT name FROM "Warehouse" WHERE company = ? AND {conditions}', [doc.company])}
+    for code, lines in pending.items():
+        if not db.get_value("Item", code, "is_stock_item") or any(flt(line.get("qty")) <= 0 for line in lines):
+            continue
+        required = sum(flt(line["qty"]) for line in lines)
+        candidates = []
+        for row in permissions.scope_rows("report", "stock-availability", availability_rows(code)):
+            if row.warehouse not in eligible or row.available_qty + EPSILON < required + assigned.get((code, row.warehouse), 0):
+                continue
+            try:
+                permissions.require_readable("Warehouse", row.warehouse)
+            except PermissionDenied:
+                continue
+            candidates.append(row.warehouse)
+        if len(candidates) == 1:
+            for line in lines:
+                line["warehouse"] = candidates[0]
 
 
 def _set_default_warehouse(doc, item, item_code):

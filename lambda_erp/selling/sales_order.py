@@ -19,7 +19,7 @@ from lambda_erp.controllers.defaults import (
     set_default_currency, apply_external_source_defaults,
     derived_pricing_fields, derived_line_pricing_fields,
 )
-from lambda_erp.controllers.item_price import set_item_defaults
+from lambda_erp.controllers.item_price import set_item_defaults, set_sales_order_warehouses
 from lambda_erp.exceptions import ValidationError
 
 class SalesOrder(Document):
@@ -67,6 +67,7 @@ class SalesOrder(Document):
         self._set_customer_name()
         set_default_currency(self, "Customer", "customer")
         self._set_item_defaults()
+        set_sales_order_warehouses(self)
         self._validate_delivery_date()
 
         from lambda_erp.controllers.pricing_rule import apply_pricing_rules

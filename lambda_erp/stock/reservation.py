@@ -388,7 +388,7 @@ def reserve_sales_order(sales_order, lines=None):
     for line in sorted(rows, key=lambda row: (row.get("item_code") or "", row.get("idx") or 0)):
         if wanted and line["name"] not in wanted:
             continue
-        if not line.get("item_code") or not line.get("warehouse"):
+        if not line.get("item_code"):
             continue
         if not flt(db.get_value("Item", line["item_code"], "is_stock_item")):
             continue
@@ -402,7 +402,7 @@ def reserve_sales_order(sales_order, lines=None):
                 if current and current["status"] in OPEN_STATUSES else 0.0)
         need = undelivered - held
         take = 0.0
-        if need > EPSILON:
+        if need > EPSILON and line.get("warehouse"):
             buckets = stock_buckets(line["item_code"], line["warehouse"])
             take = min(need, buckets.available_qty)
             if take > EPSILON:
@@ -418,13 +418,15 @@ def reserve_sales_order(sales_order, lines=None):
                 doc.save()
                 current = {"name": doc.name}
         result.append({"sales_order_item": line["name"], "item_code": line["item_code"],
-                       "warehouse": line["warehouse"], "ordered_qty": flt(line.get("qty")),
+                       "warehouse": line.get("warehouse") or None, "ordered_qty": flt(line.get("qty")),
                        "delivered_qty": delivered, "reserved_qty": held + max(0.0, take),
                        "newly_reserved_qty": max(0.0, take),
                        "short_qty": max(0.0, need - max(0.0, take)) if need > EPSILON else 0.0,
                        "reservation": current["name"] if current else None})
+        if not line.get("warehouse") and need > EPSILON:
+            result[-1]["reason"] = "missing_warehouse"
     return {"sales_order": sales_order, "lines": result,
-            "fully_reserved": all(row["short_qty"] <= EPSILON for row in result)}
+            "fully_reserved": bool(result) and all(row["short_qty"] <= EPSILON for row in result)}
 
 
 def sync_sales_order(sales_order):

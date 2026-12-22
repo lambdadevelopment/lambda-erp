@@ -5,6 +5,7 @@ import unittest
 
 from tests import test_document_requirements as fixtures
 from api import services
+from lambda_erp import permissions
 from lambda_erp.controllers.item_price import default_warehouse
 
 
@@ -39,6 +40,23 @@ class DefaultWarehouse(unittest.TestCase):
         # The item's default belongs to another company: the company's only warehouse.
         self.assertEqual(self.order(company='Solo Co')['items'][0]['warehouse'], 'SOLO')
         self.assertEqual(default_warehouse('S', 'Solo Co'), 'SOLO')
+
+    def test_stock_fallback_respects_company_scope_and_explicit_choices(self):
+        receipt = services.create_document('stock-entry', {
+            'company': 'Test Co', 'stock_entry_type': 'Material Receipt',
+            'items': [{'item_code': 'S', 'qty': 5, 'basic_rate': 10, 't_warehouse': 'A'}]})
+        services.submit_document('stock-entry', receipt['name'])
+        self.assertEqual(self.order()['items'][0]['warehouse'], 'A')
+        self.assertFalse(self.order(slug='quotation')['items'][0].get('warehouse'))
+        self.assertEqual(self.order(warehouse='B')['items'][0]['warehouse'], 'B')
+        self.db.insert('Warehouse', {'name': 'SOLO2', 'warehouse_name': 'Second', 'company': 'Solo Co'})
+        self.db.commit()
+        self.assertFalse(self.order(company='Solo Co')['items'][0].get('warehouse'))
+        with permissions.acting_as({'restrictions': permissions.load_restrictions(None, {'warehouse': ['B']})}):
+            self.assertFalse(self.order()['items'][0].get('warehouse'))
+        self.db.set_value('Item', 'S', 'default_warehouse', 'B')
+        self.db.commit()
+        self.assertEqual(self.order()['items'][0]['warehouse'], 'B')
 
     def test_not_for_services_or_invoices_that_move_no_stock(self):
         self.db.set_value('Item', 'S', 'default_warehouse', 'A')

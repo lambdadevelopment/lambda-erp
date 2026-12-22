@@ -13,6 +13,15 @@ semver-governed public surface — a breaking change to a seam is a major bump.
 
 ## [Unreleased]
 
+## [1.4.47] - 2026-12-22
+
+- **Sales order warehouses.** When no warehouse is specified or defaulted,
+  sales orders select a warehouse if exactly one eligible location has enough
+  available stock for the item across all lines. Ambiguous choices stay open.
+- **Stock reservations.** Open stock lines without a warehouse now report
+  their shortage and `missing_warehouse`. An empty result or an uncovered
+  line no longer counts as fully reserved.
+
 ## [1.4.46] - 2026-12-22
 
 - **Chat plugin interfaces.** Deployments can extract one typed result with
@@ -3216,7 +3225,8 @@ Internal npm bootstrap that created `@lambda-development/erp-core` on the
 registry — required before OIDC trusted publishing can be enabled for a new npm
 package. No PyPI release and no functional changes; superseded by 0.1.1.
 
-[Unreleased]: https://github.com/lambdadevelopment/lambda-erp/compare/v1.4.46...HEAD
+[Unreleased]: https://github.com/lambdadevelopment/lambda-erp/compare/v1.4.47...HEAD
+[1.4.47]: https://github.com/lambdadevelopment/lambda-erp/compare/v1.4.46...v1.4.47
 [1.4.46]: https://github.com/lambdadevelopment/lambda-erp/compare/v1.4.45...v1.4.46
 [1.4.28]: https://github.com/lambdadevelopment/lambda-erp/compare/v1.4.27...v1.4.28
 [1.1.8]: https://github.com/lambdadevelopment/lambda-erp/compare/v1.1.7...v1.1.8

@@ -24,6 +24,16 @@ chat / MCP `get_report`, UI Reports → Stock Availability) shows them, next to
 information and never held stock back; it keeps its meaning. A Stock
 Reservation is the thing that does.
 
+## Sales order warehouse selection
+
+Sales orders keep an explicit warehouse, then use the item's valid default
+or the company's only eligible warehouse. For remaining stock lines, the
+order checks available stock in the user's scope after unit conversion.
+Exactly one eligible company warehouse must cover all unassigned lines of
+the item plus any quantity already assigned there on this order. Group,
+disabled and consignment warehouses are excluded. If several warehouses
+qualify or none does, the field stays empty. This choice holds no stock.
+
 ## Stock Reservation
 
 Document type `stock-reservation`. It has no submit; it lives by its status.
@@ -41,6 +51,9 @@ Document type `stock-reservation`. It has no submit; it lives by its status.
   available for the undelivered part of each stock line and reports
   `short_qty` for the rest. Calling it again after goods arrive tops the
   reservation up. A Sales Order with `reserve_stock = 1` does this on submit.
+  An open stock line without a warehouse returns `reason: missing_warehouse`
+  and its outstanding quantity as `short_qty`. No reservation is created for
+  that line. `fully_reserved` is false for any shortage or an empty result.
 - **Without an order:** create a Stock Reservation with `remarks` (stock set
   aside for a demonstration, a field rep, a quality check).
 - **A reservation is hard.** It is refused when more than the available
