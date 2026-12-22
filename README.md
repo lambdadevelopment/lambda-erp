@@ -309,6 +309,13 @@ and schemas remain defined by the core.
 | Build a compact input schema from a Pydantic model | `api.llm.tool_schema(MyModel)` |
 | Send a compact action result to the chat model | `api.services.register_action(..., llm_result=...)` |
 
+**How much should chat do automatically?** A deployment can offer a preview
+for “check this order” and create an editable draft for “enter this order”.
+Select the tools for each request with a profile. Enforce the permitted
+effects in the action handler, including when a caller uses REST or MCP.
+See [how to switch between review and automatic drafts](docs/chat-plugins.md#choose-when-to-create-a-draft)
+for a working registration example, how to turn automation off and what to test.
+
 Keep business validation and approvals in the deployment. The core owns
 provider configuration, usage accounting and authorization during dispatch.
 See [chat plugin examples and contracts](docs/chat-plugins.md) before changing
