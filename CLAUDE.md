@@ -18,6 +18,13 @@ that have bitten us. Deeper references:
 - `docs/agents/testing.md` — what "done" means
 - `docs/agents/decisions.md` — why the code looks the way it does
 
+## Chat extensions
+
+Read [chat plugins](docs/chat-plugins.md) before changing model requests.
+Deployments can register a task profile, project action results for chat,
+or call `api.llm.extract` directly for typed data. Run
+`python -m tests.test_chat_plugins` to check the contracts.
+
 ## Testing
 
 When making changes to core business logic (`lambda_erp/`), always run the validation test suite before considering the work done:

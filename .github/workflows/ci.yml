@@ -71,6 +71,10 @@ jobs:
         if: matrix.shard == 3
         run: python -m tests.test_erp_context
 
+      - name: Chat profiles, structured extraction and action projections
+        if: matrix.shard == 2
+        run: python -m tests.test_chat_plugins
+
       - name: LLM pricing and orchestrator request contract
         if: matrix.shard == 2
         run: python -m tests.test_llm_pricing

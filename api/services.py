@@ -2,6 +2,9 @@
 
 import re
 import time
+from typing import Callable
+
+from api.chat_profiles import register_chat_profile as register_chat_profile
 
 from lambda_erp.utils import _dict, flt, now
 from api.time_filters import resolve_time_filter, time_predicate, time_quality, page_metadata, time_filter_fields
@@ -406,7 +409,8 @@ def register_action(name: str, handler, *, description: str,
                     parameters: dict | None = None,
                     minimum_role: str = "manager",
                     allow_public_manager: bool = False,
-                    pass_user: bool = False) -> None:
+                    pass_user: bool = False,
+                    llm_result: Callable | None = None) -> None:
     """Register a deployment action across REST, chat, and MCP.
 
     ``handler`` receives one JSON-compatible argument dict and returns a
@@ -415,7 +419,11 @@ def register_action(name: str, handler, *, description: str,
     ``public_manager`` users are excluded unless explicitly opted in.
     With ``pass_user=True``, the authenticated principal is a second argument;
     never accept caller identity from model-supplied arguments instead.
+    Optional llm_result receives a copy of successful JSON results for the
+    chat model only. REST, MCP and stored traces retain their usual payloads.
     """
+    if llm_result is not None and not callable(llm_result):
+        raise ValueError("llm_result must be callable")
     if not _ACTION_NAME_RE.fullmatch(name):
         raise ValueError(f"Invalid action name: {name!r}")
     if minimum_role not in _ROLE_LEVEL:
@@ -427,6 +435,7 @@ def register_action(name: str, handler, *, description: str,
         "minimum_role": minimum_role,
         "allow_public_manager": allow_public_manager,
         "pass_user": pass_user,
+        "llm_result": llm_result,
     }
 
 

@@ -7,6 +7,10 @@ pages its rows, and a general limit sits below all of them.
 
 The REST API and the pages of the app are not affected.
 
+For deployment actions, an optional [`llm_result` projection](chat-plugins.md#shorten-an-action-result)
+runs before the chat limit. The bounded audit result and MCP response remain
+independent of this projection. A projected result is still subject to the limit.
+
 ## Per tool
 
 | Tool | Returns | To get more |
@@ -27,9 +31,8 @@ account: root type, account type, group flag, parent).
 
 ## The general limit
 
-Whatever a tool returns is brought under **100,000 characters** of JSON
-(about 25,000 tokens) before it reaches the model. This also covers tools a
-deployment registers itself.
+The default JSON budget is **50,000 characters** for ERP chat and
+**100,000 characters** for MCP. Both limits cover deployment actions.
 
 - A result that is a list, or contains one, has its largest list shortened to
   what fits. The answer says so: `truncated` / `_truncated` with how many

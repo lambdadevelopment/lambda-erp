@@ -66,11 +66,11 @@ Each of those is hours of skilled work today. With a capable LLM in the loop, th
                                                ▼
                            ┌──────────────────────────────────────────┐
                            │  LLM orchestrator                        │
-                           │  - GPT-5.6 drives the reasoning loop     │
+                           │  - Configurable chat model and tools     │
                            │  - Tool-use: document CRUD, search,      │
                            │    reports, aggregations, analytics      │
-                           │  - Delegates report specs to a separate │
-                           │    GPT-5.6 Terra specialist call         │
+                           │  - Delegates report specs to a separate  │
+                           │    report specialist when needed         │
                            └──────────────────┬───────────────────────┘
                                               │
                                               ▼
@@ -105,8 +105,8 @@ Each of those is hours of skilled work today. With a capable LLM in the loop, th
 | Storage | SQLite by default; Postgres for production |
 | Frontend | React + Vite + TypeScript + Tailwind + Recharts |
 | Chat transport | WebSocket |
-| LLM orchestrator | OpenAI (configurable) |
-| Report specialist | OpenAI GPT-5.6 Terra (configurable) |
+| LLM orchestrator | Configurable chat model, defaults to GPT-6.1 Sol |
+| Report specialist | Configurable report model, defaults to GPT-6.1 Sol |
 | Auth | JWT httponly cookie, three roles + demo |
 
 ---
@@ -243,9 +243,10 @@ LAMBDA_ERP_ADMIN_PASSWORD=...              # optional, required with the line ab
 LAMBDA_ERP_ADMIN_NAME=Administrator        # optional, display name for the seeded admin
 ```
 
-Chat, chat titles and custom-report specification generation share
-`OPENAI_API_KEY`. The chat and the report specialist default to GPT-6.1 Sol,
-titles to GPT-6 Luna; see [docs/llm-pricing.md](docs/llm-pricing.md) for prices.
+Chat, structured extraction, titles and custom reports use the deployment's
+configured provider. OpenAI is the default. Lambda and Azure Foundry can
+be selected with `LAMBDA_ERP_LLM_PROVIDER`. See [.env.example](.env.example)
+and [provider configuration and pricing](docs/llm-pricing.md).
 
 **Seeded admin.** By default the first person to register becomes the admin. Set `LAMBDA_ERP_ADMIN_EMAIL` + `LAMBDA_ERP_ADMIN_PASSWORD` to instead provision that admin automatically at startup — useful when the database is recreated on every deploy, so a redeployed instance can't be claimed by whoever visits first. It's create-if-missing and idempotent (an existing account with that email is promoted to an enabled admin; its password is left untouched), and the password is only ever read from the environment.
 
@@ -292,6 +293,26 @@ repo**. Instead, create a **separate private repo that depends on this one as
 the core** and overrides behavior at defined seams. Core fixes then arrive via a
 version bump, not a merge into a diverging fork. Full plan and rationale:
 [`docs/core-extension-architecture.md`](docs/core-extension-architecture.md).
+
+### Chat and document extraction for plugins
+
+Use these Python interfaces inside a trusted deployment plugin. Register profiles
+and actions in the plugin's `register()` function. These hooks add no HTTP routes
+for changing prompts. A profile can select built-in tools, whose descriptions
+and schemas remain defined by the core.
+
+| Task | Use |
+| --- | --- |
+| Read an authorized PDF, image or text into a Pydantic model in one call | `await api.llm.extract(...)` |
+| Select a prompt, context sections and allowed tools for one matching turn | `api.services.register_chat_profile(..., matches=..., instructions=..., context=..., tools=...)` |
+| Describe a plugin action and its input fields for the model | `api.services.register_action(..., description=..., parameters=...)` |
+| Build a compact input schema from a Pydantic model | `api.llm.tool_schema(MyModel)` |
+| Send a compact action result to the chat model | `api.services.register_action(..., llm_result=...)` |
+
+Keep business validation and approvals in the deployment. The core owns
+provider configuration, usage accounting and authorization during dispatch.
+See [chat plugin examples and contracts](docs/chat-plugins.md) before changing
+the chat loop. Run `python -m tests.test_chat_plugins` to verify these interfaces.
 
 **Customer repo layout**
 

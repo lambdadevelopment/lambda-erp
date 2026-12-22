@@ -151,10 +151,11 @@ class _dict(dict):
     """
 
     def __getattr__(self, key):
-        try:
-            return self[key]
-        except KeyError:
-            return None
+        # Python 3.10 probes for __getstate__ when copying document rows.
+        # Missing protocol methods must raise, while absent business fields return None.
+        if key.startswith("__") and key.endswith("__"):
+            raise AttributeError(key)
+        return self.get(key)
 
     def __setattr__(self, key, value):
         self[key] = value

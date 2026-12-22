@@ -11,7 +11,7 @@ once and we don't want to rediscover.
 |---|---|
 | Making any non-trivial change | `invariants.md` + `gotchas.md` |
 | Touching GL/stock/returns/payments | `accounting.md` + `stock.md` |
-| Touching the chat / WebSocket path | (add `chat.md` when you bite the first trap) |
+| Touching the chat / WebSocket path | [Chat plugins](../chat-plugins.md) and `tests/test_chat_plugins.py` |
 | Verifying a change is safe to ship | `testing.md` |
 | Wondering "why does the code do X and not Y?" | `decisions.md` |
 

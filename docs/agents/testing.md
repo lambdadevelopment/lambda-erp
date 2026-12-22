@@ -17,13 +17,20 @@ balance when healthy. ~30 sections at time of writing.
 **Invariant to watch:** the last section prints the Trial Balance. If
 debit total ≠ credit total, something in your change broke double-entry.
 
+## Model requests
+
+Run `python -m tests.test_chat_plugins` for extraction, profile selection,
+dispatch and result formatting. The model is mocked. See the
+[chat plugin guide](../chat-plugins.md#verification) for adjacent tests.
+
 ## Frontend
 
 ```bash
-cd frontend && npx tsc --noEmit
+cd frontend && npm test && npx tsc --noEmit
 ```
 
-No runtime test suite; if TS compiles and the page loads, it's the bar.
+Run the frontend unit tests and type check, then open the affected page.
+For a library release, also run `npm run build:lib`.
 
 ## When "done" actually means done
 

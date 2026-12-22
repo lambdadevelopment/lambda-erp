@@ -35,8 +35,10 @@ REST returns HTTP 422, and chat/MCP receive an error rather than a saved record.
 
 `GET /api/documents/{type}/fields` and the `get_document_fields` chat/MCP tool
 return the same metadata, including `requirements`, `dynamic_link_fields`,
-`input_fields` and `child_input_fields`. Registered document requirements are
-also inserted into the ERP system prompt on every turn. The prompt instructs
+`input_fields` and `child_input_fields`. The general chat prompt includes
+registered document requirements. [Task profiles](chat-plugins.md) can opt into
+the same metadata with `context=["validation"]`. Server-side validation remains
+mandatory for every profile. The prompt instructs
 the assistant to ask about ambiguity and communicate errors and warnings.
 Conditional descriptions accompany the actual checks; descriptions alone do
 not implement a validator. Keep both in sync when adding a rule.

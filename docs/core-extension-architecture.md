@@ -269,6 +269,18 @@ and values are parameterized. Reserved params (`status`, `party`, `from_date`,
 `include_discarded`) keep their meaning. This is what lets a plugin doctype like
 `Activity` be listed by its FK to a parent.
 
+### Customize a model request
+
+For a single typed reading use `api.llm.extract`. For conversational tasks,
+register a profile with `api.services.register_chat_profile` and opt into
+the required tools and context sections. A registered action can also pass
+`llm_result` to reduce its result for the model. The general chat prompt
+continues to discover live plugin types. A focused profile requests their
+descriptions with `context=["custom_records"]`.
+
+See the [chat plugin guide](chat-plugins.md) for examples and the permission,
+error and result-handling contracts.
+
 ### Make a doctype chat-manageable
 ```python
 from api.services import register_chat_doctype

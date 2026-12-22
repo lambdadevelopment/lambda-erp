@@ -1,4 +1,5 @@
 """Automatic PDF context hydration and live schema discovery for PDF templates."""
+import copy
 import os
 import unittest
 
@@ -10,9 +11,20 @@ from api.main import app
 from api.pdf_templates import context_reference
 from lambda_erp import permissions
 from lambda_erp.database import get_db
+from lambda_erp.utils import _dict
 from tests.pdf_fixtures import seed_pdf_documents
 from tests.test_availability_api import _reset_db
 from tests.test_pdf_templates import pdf_text
+
+
+class PdfRowCopyTests(unittest.TestCase):
+    def test_copying_linked_rows_for_billing_frequency_groups(self):
+        row = _dict(item_code="A", batch_info=_dict(batch_no="B"))
+        self.assertIsNone(row.missing_field)
+        self.assertFalse(hasattr(row, "__setstate__"))
+        duplicate = copy.deepcopy(row)
+        duplicate.batch_info.batch_no = "C"
+        self.assertEqual(row.batch_info.batch_no, "B")
 
 
 class PdfAutoDiscoveryTests(unittest.TestCase):

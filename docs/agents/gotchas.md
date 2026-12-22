@@ -99,8 +99,11 @@ these, stop and read the note.
 
 - **WebSocket auth falls back to `public_manager` when no cookie.** This
   is intentional for demo mode (the `/demo` URL). Before a real deploy,
-  disable the public_manager user via the admin UI or remove the fallback
-  in `api/main.py:82`.
+  disable the public_manager user via the admin UI. The WebSocket endpoint
+  in `api/main.py` checks for an enabled demo user.
+- **A model can request an unlisted tool.** Check the profile and live role
+  again at dispatch. Route from the current user text before adding file
+  contents or replaying the conversation as model input.
 
 ## Returns / refunds
 

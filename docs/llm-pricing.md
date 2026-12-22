@@ -10,6 +10,11 @@ reasoning effort `low`; the report specialist uses `medium`. Since core 1.3.2, c
 override with `LAMBDA_ERP_TITLE_MODEL`); the previous `gpt-4.1-nano` was retired
 by OpenAI. Chat voice recordings use `gpt-transcribe`.
 
+Structured [plugin extraction](chat-plugins.md#read-a-document-once) uses
+the configured chat model and the same provider pricing and usage accounting.
+One extraction requests one model response. Schema validation failures after
+a response still consume tokens.
+
 ## Standard text pricing
 
 USD per **1 million tokens**, for requests with at most **272,000 input tokens**.

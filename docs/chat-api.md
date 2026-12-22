@@ -13,6 +13,11 @@ keys. **Off by default** — an admin enables it and issues keys. This is how an
 external orchestrator (e.g. Lambda's own infra, then a mobile app) drives an ERP
 instance the way a connector script talks to a legacy ERP.
 
+A deployment may select a [chat profile](chat-plugins.md) for the `api`
+channel. A profile narrows the available tools for that turn. A plugin's
+`llm_result` hook changes only the model's copy of action results. The API
+still reports the original operation's success, errors and warnings.
+
 ## Enable it
 
 1. Sign in as an **admin**.

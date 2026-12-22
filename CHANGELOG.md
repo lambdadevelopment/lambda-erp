@@ -13,6 +13,23 @@ semver-governed public surface — a breaking change to a seam is a major bump.
 
 ## [Unreleased]
 
+## [1.4.46] - 2026-12-22
+
+- **Chat plugin interfaces.** Deployments can extract one typed result with
+  `api.llm.extract`, register per-turn instructions and tool restrictions with
+  `register_chat_profile`, and shorten successful chat results with
+  `register_action(..., llm_result=...)`. See the
+  [chat plugin guide](https://github.com/lambdadevelopment/lambda-erp/blob/v1.4.46/docs/chat-plugins.md).
+- **Backorder alerts.** Goods receipts and the notification bell identify
+  outstanding sales orders that can now be fulfilled.
+- **Stock visibility.** The Item page and Stock Detail report show inventory,
+  reservations and batch status, including expired and blocked quantities.
+- **Consignment billing.** Previously consumed consignment stock can be
+  invoiced after expiry or below the minimum remaining shelf life. Explicitly
+  blocked batches remain ineligible. Expiry rules for ordinary sales still apply.
+- **Delivery notes and invoices** show batch expiry dates. Fixed PDF rendering
+  on Python 3.10 when billing groups contain linked document rows.
+- **Chat drafts** persist locally when switching conversations.
 - **Token Spend: custom period and more windows.** The admin overview offers
   5 minutes up to 1 year and any period (typed or picked in a calendar);
   `/admin/demo-spend` takes `from_ts`/`to_ts` or `from_date`/`to_date`. The
@@ -28,7 +45,7 @@ semver-governed public surface — a breaking change to a seam is a major bump.
   rules and record scope; outside the scope only the letterhead/address
   fields are filled. A plugin link field whose `<field>_info` name is taken
   is skipped instead of breaking the render.
-- **CI runs the PDF discovery, token spend and frontend unit tests.**
+- **Continuous integration** covers chat plugins, PDF field discovery, token spend and frontend unit tests.
 
 ## [1.4.45] - 2026-12-10
 
@@ -3199,7 +3216,8 @@ Internal npm bootstrap that created `@lambda-development/erp-core` on the
 registry — required before OIDC trusted publishing can be enabled for a new npm
 package. No PyPI release and no functional changes; superseded by 0.1.1.
 
-[Unreleased]: https://github.com/lambdadevelopment/lambda-erp/compare/v1.4.28...HEAD
+[Unreleased]: https://github.com/lambdadevelopment/lambda-erp/compare/v1.4.46...HEAD
+[1.4.46]: https://github.com/lambdadevelopment/lambda-erp/compare/v1.4.45...v1.4.46
 [1.4.28]: https://github.com/lambdadevelopment/lambda-erp/compare/v1.4.27...v1.4.28
 [1.1.8]: https://github.com/lambdadevelopment/lambda-erp/compare/v1.1.7...v1.1.8
 [1.1.7]: https://github.com/lambdadevelopment/lambda-erp/compare/v1.1.6...v1.1.7
