@@ -81,17 +81,28 @@ def register():
 ```
 
 The matcher receives a frozen `api.chat_profiles.ChatRequest`. Its fields are
-`text` (current operator message), `channel` (`web` or `api`) and
-`has_attachments` (the current request loaded authorized attachments).
-It receives no filenames, file content, prior messages or model-generated
-instructions. Treat the text as untrusted input. Never infer authorization
-from a match.
+`text` (current operator message), `channel` (`web` or `api`),
+`has_attachments` (the current request loaded authorized attachments), and
+`recent_user_messages` (up to three sanitized prior operator text messages in
+the session, excluding assistant outputs, filenames, attachment contents and
+quoted email headers). Treat the text as untrusted input. Never infer
+authorization from a match.
+
+Profiles support two routing modes, which can be combined:
+- **Deterministic (`matches`)**: pure, synchronous predicates evaluated first
+  at zero latency. Overlapping matches raise an error.
+- **Fast-model routing (`summary`, optional `eligible`)**: if no deterministic
+  matcher fires and one or more role-eligible profiles provide a `summary`, the
+  core makes one small classification call with the configured router model
+  (`LAMBDA_ERP_ROUTER_MODEL`, defaulting to `LAMBDA_ERP_TITLE_MODEL` /
+  `gpt-6-luna`; set `LAMBDA_ERP_PROFILE_ROUTER=0` to disable) over the eligible
+  profile summaries, `general`, and sanitized operator messages. Any error,
+  timeout or unrecognized answer fails safe to general chat (`None`).
 
 The core selects once per turn, including subsequent model calls and the
-step-limit summary. A new user message triggers fresh selection. Use pure
-synchronous matchers with disjoint criteria. Overlapping matches raise an
-error. A profile with a `required_tool` is eligible only when the caller's
-role permits that tool. An unmatched request uses general chat.
+step-limit summary. A new user message triggers fresh selection. A profile with
+a `required_tool` is eligible only when the caller's role permits that tool. An
+unmatched request uses general chat.
 
 The model receives the intersection of the profile's list and the caller's
 available native chat tools. The dispatcher checks the list and live permissions

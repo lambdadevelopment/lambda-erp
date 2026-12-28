@@ -13,6 +13,17 @@ semver-governed public surface — a breaking change to a seam is a major bump.
 
 ## [Unreleased]
 
+## [1.4.48] - 2026-12-28
+
+- **Fast-model chat profile router.** `register_chat_profile` now accepts an
+  optional `summary` and `eligible` predicate alongside or instead of a
+  deterministic `matches` callback, and `ChatRequest` carries sanitized
+  `recent_user_messages` (up to three prior operator turns, stripped of
+  filenames and quoted email headers). When no deterministic matcher fires,
+  chat classifies the turn with the fast mini model (`LAMBDA_ERP_ROUTER_MODEL`,
+  default `gpt-6-luna`; `LAMBDA_ERP_PROFILE_ROUTER=0` disables it) across the
+  eligible profiles and `general`, failing safe to general chat on any error.
+
 ## [1.4.47] - 2026-12-22
 
 - **Sales order warehouses.** When no warehouse is specified or defaulted,
